@@ -1,9 +1,9 @@
 """Example 2: fit a model to photometry (HD 104860).
 
 Scales the photosphere to the optical/near-IR photometry, then fits the dust mass,
-grain size slope, minimum grain size and belt radius to the infrared excess with lmfit. The thermal
-emission uses the quick blackbody-temperature mode during the fit and the full
-solution for the final model.
+grain size slope, minimum grain size and belt radius to the infrared excess with lmfit. 
+The thermal emission uses the quick blackbody-temperature mode during the fit and the 
+full solution for the final model.
 
 Run from anywhere:  python examples/02_fit_photometry.py [--no-show]
 """

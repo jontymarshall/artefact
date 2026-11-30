@@ -1,17 +1,19 @@
 """
 Photometry class with filters for artefact fitting stellar photosphere and dust excess models.
 
-A catalog quotes a flux density for a reference spectrum (F_nu constant, or proportional to 1/nu, ...): the
-flux density of that spectrum which gives the signal the instrument saw. For a model spectrum F_nu(lambda) the
-equivalent quoted flux is
+A catalog quotes a flux density for a reference spectrum (F_nu constant, or proportional to 
+1/nu, ...): the flux density of that spectrum which gives the signal the instrument saw. 
+For a model spectrum F_nu(lambda) the equivalent quoted flux is
 
-    F_quoted = sum_i F_nu(lambda_i) w_i,    w_i = T_i g_i dlambda_i / sum_j R_j T_j g_j dlambda_j
+    F_quoted = sum_i F_nu(lambda_i) w_i, 
 
-where T is the filter's transmission, g = 1/lambda for a photon-counting detector (1/lambda^2 for an energy
-detector), and R the reference spectrum scaled to 1 at its reference wavelength. `response_for` gives the
-wavelengths lambda_i and weights w_i of a band, so a fit evaluates its model once on those wavelengths and
-takes one dot product. Band names are mapped to filters by `data/filters.yaml`; the curves are in
-`data/filters/`.
+    w_i = T_i g_i dlambda_i / sum_j R_j T_j g_j dlambda_j
+
+where T is the filter's transmission, g = 1/lambda for a photon-counting detector (1/lambda^2 
+for an energy detector), and R the reference spectrum scaled to 1 at its reference wavelength. 
+`response_for` gives the wavelengths lambda_i and weights w_i of a band, so a fit evaluates its 
+model once on those wavelengths and takes one dot product. Band names are mapped to filters by 
+`data/filters.yaml`; the curves are in `data/filters/`.
 """
 
 from __future__ import annotations
@@ -41,7 +43,9 @@ HC_OVER_K_UM_K = 14387.77  # h c / k in micron kelvin
 
 @dataclass(frozen=True)
 class FilterCurve:
-    """One filter: transmission against wavelength (micron), as the detector responds to it."""
+    """
+    One filter: transmission against wavelength (micron), as the detector response.
+    """
 
     name: str  # the SVO identifier, e.g. "WISE/WISE.W3", or "ALMA/ALMA.B6.REASONS"
     wave_um: np.ndarray = None  # type: ignore[assignment]
@@ -55,7 +59,8 @@ class FilterCurve:
     def __post_init__(self) -> None:
         if self.detector not in DETECTOR_TYPES:
             raise ValueError(
-                f"{self.name}: detector must be one of {DETECTOR_TYPES}, not {self.detector!r}"
+                f"{self.name}: detector must be one of {DETECTOR_TYPES},"
+                f" not {self.detector!r}"
             )
         if len(self.wave_um) != len(self.transmission) or len(self.wave_um) < 2:
             raise ValueError(
@@ -70,7 +75,9 @@ class FilterCurve:
 
 
 def file_stem(name: str) -> str:
-    """The file name (without ".csv") of the filter called `name`."""
+    """
+    The file name (without ".csv") of the filter called `name`.
+    """
     return name.replace("/", "_")
 
 
@@ -110,7 +117,9 @@ def load_library(directory: Path = FILTER_DIR) -> dict[str, FilterCurve]:
 
 @dataclass(frozen=True)
 class BandSpec:
-    """One line of data/filters.yaml."""
+    """
+    One line of data/filters.yaml.
+    """
 
     filter: (
         str | None
@@ -144,7 +153,9 @@ def _spec(entry: dict) -> BandSpec:
 
 @cache
 def load_mapping(path: Path = DEFAULT_MAPPING_PATH) -> BandMap:
-    """Read data/filters.yaml (cached)."""
+    """
+    Read data/filters.yaml (cached).
+    """
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
     exact = {
         band: _spec(entry) for band, entry in (document.get("bands") or {}).items()
@@ -158,13 +169,16 @@ def load_mapping(path: Path = DEFAULT_MAPPING_PATH) -> BandMap:
 
 @dataclass(frozen=True)
 class BandResponse:
-    """What a band needs from a model: evaluate it at `wave_um`, then `weights @ flux` is the quoted flux."""
+    """
+    What a band needs from a model: evaluate it at `wave_um`, then `weights @ flux` 
+    is the quoted flux.
+    """
 
     band: str
     filter: str
     wave_um: np.ndarray
     weights: np.ndarray
-    flat: bool  # the reference spectrum is constant in F_nu, so no colour correction ever applies
+    flat: bool  # reference spectrum is constant in F_nu, so no colour correction
 
     def apply(self, flux_jy: np.ndarray) -> float:
         return float(self.weights @ flux_jy)
@@ -191,7 +205,10 @@ def _thinned(curve: FilterCurve) -> tuple[np.ndarray, np.ndarray]:
 
 
 def band_weights(band: str, curve: FilterCurve, spec: BandSpec) -> BandResponse:
-    """Wavelengths and weights of `curve` for a catalog whose reference spectrum is `spec`'s."""
+    """
+    Wavelengths and weights of `curve` for a catalog 
+    whose reference spectrum is `spec`'s.
+    """
     wave, transmission = _thinned(curve)
     reference_um = (
         spec.reference_um or curve.reference_um or float(np.sqrt(wave[0] * wave[-1]))
@@ -217,7 +234,8 @@ def response_for(
     library: dict[str, FilterCurve] | None = None,
     mapping: BandMap | None = None,
 ) -> BandResponse | None:
-    """The band's response, or None when the band has no filter in the mapping or the library lacks it."""
+    """The band's response, or None when the band has no filter in the mapping 
+       or the library lacks it."""
     library = load_library() if library is None else library
     spec = (mapping or load_mapping()).spec_for(band)
     if spec is None or spec.filter is None or spec.filter not in library:
@@ -230,7 +248,8 @@ def missing_bands(
     library: dict[str, FilterCurve] | None = None,
     mapping: BandMap | None = None,
 ) -> list[str]:
-    """The band names (each once, sorted) that have no usable filter, so they are fitted at one wavelength.
+    """The band names (each once, sorted) that have no usable filter, so they are 
+    fitted at one wavelength.
 
     A band listed as `monochromatic` (a spectrum bin, a radio flux density) never needs one."""
     chosen = mapping or load_mapping()
@@ -249,7 +268,9 @@ def missing_bands(
 
 @dataclass
 class Photometer:
-    """Photometry as arrays: wavelength (micron), flux and error (Jy), upper-limit flag."""
+    """
+    Photometry as arrays: wavelength (micron), flux and error (Jy), upper-limit flag.
+    """
 
     wave_um: np.ndarray
     flux_jy: np.ndarray
@@ -257,7 +278,8 @@ class Photometer:
     is_limit: np.ndarray | None = (
         None  # True for an upper limit; None means all are detections
     )
-    # per point: the band's filter response, or None to compare the model at the point's wavelength
+    # per point: the band's filter response, or None to compare the model at the point's 
+    # wavelength
     responses: list[BandResponse | None] | None = None
     missing_filters: tuple[
         str, ...
@@ -280,8 +302,9 @@ class Photometer:
         err_jy: np.ndarray,
         is_limit: np.ndarray | None = None,
     ) -> Photometer:
-        """Photometry whose points are named bands (data/filters.yaml): a band with a filter is compared with
-        the model integrated over it, a band without one (or a None name) at its wavelength."""
+        """Photometry whose points are named bands (data/filters.yaml): a band with a filter is 
+        compared with the model integrated over it, a band without one (or a None name) at its 
+        wavelength."""
         names = list(bands)
         responses = [None if name is None else response_for(name) for name in names]
         missing = tuple(missing_bands(name for name in names if name is not None))
@@ -300,10 +323,12 @@ class Photometer:
         )
 
     def evaluate(self, model: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
-        """What the instrument would report at each point for `model` (wavelength in micron -> Jy).
+        """What the instrument would report at each point for `model` 
+        (wavelength in micron -> Jy).
 
-        Points with a filter response get the model integrated over the band, as the catalog defines its
-        flux; the others get the model at the point's wavelength. The model is called once.
+        Points with a filter response get the model integrated over the band, as the 
+        catalog defines its flux; the others get the model at the point's wavelength.
+        The model is called once.
         """
         if not self.responses or all(r is None for r in self.responses):
             return np.asarray(model(self.wave_um), dtype=float)

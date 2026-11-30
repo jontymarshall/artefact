@@ -3,19 +3,23 @@
 from importlib.resources import files
 from pathlib import Path
 
-# Real directory inside the installed package (or src/artefact/data in an editable install)
+# Real directory inside the installed package 
+# (or src/artefact/data in an editable install)
 DATA_DIR = Path(str(files("artefact") / "data"))
 
 KINDS = ("optical_constants", "stellar_models", "filters")
 
 
 def list_data(kind):
-    """Names of the bundled files of one kind, for messages and discovery."""
+    """
+    Names of the bundled files of one kind, for messages and discovery.
+    """
     return sorted(p.name for p in (DATA_DIR / kind).iterdir() if p.is_file())
 
 
 def data_path(kind, name, suffixes=("",)):
-    """Resolve ``name`` to an existing file.
+    """
+    Resolve ``name`` to an existing file.
 
     Order of lookup, first hit wins:
       1. ``name`` as given (absolute, or relative to the working directory),

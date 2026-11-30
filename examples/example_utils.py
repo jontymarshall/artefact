@@ -1,4 +1,5 @@
-"""Shared helpers for the artefact example scripts and notebooks.
+"""
+Shared helpers for the artefact example scripts and notebooks.
 
 The helpers only wrap the public ``RTModel`` workflow so the examples stay short:
 
@@ -29,14 +30,15 @@ A0V_SPECTRUM = "A0V_spectrum.npz"
 
 
 def base_parameters(**overrides):
-    """A fast, sensible starting model: a solar twin at 10 pc with a single belt.
+    """
+    A fast, sensible starting model: a solar twin at 10 pc with a single belt.
 
     The grids (``nwav``, ``ngrain``, ``nring``) are deliberately coarse so each model
     takes seconds; increase them for publication-quality results.
     """
     parameters = dict(
         # star
-        stype="spectrum",  # "blackbody", "spectrum" (SVO-style), "json" (SDB) or "phoenix"
+        stype="spectrum",  # "blackbody", "spectrum" (SVO), "json" (SDB) or "phoenix"
         model=G2V_SPECTRUM,
         lstar=1.0,  # L_sun
         rstar=1.0,  # R_sun
@@ -75,7 +77,8 @@ def two_belt_parameters(
     fwhm_cold=30.0,
     amin=2.0,
 ):
-    """A F-type star at 30 pc with a warm inner belt and a cold outer belt.
+    """
+    An F-type star at 30 pc with a warm inner belt and a cold outer belt.
 
     The belts share one grain size distribution; ``warm_fraction`` is the warm belt's
     share of the total dust mass ``10**log_mdust`` (Earth masses), and ``amin`` is the
@@ -120,7 +123,8 @@ def run_model(
     emission_mode="full",
     tolerance=1e-3,
 ):
-    """Run the full RTModel workflow and return the finished model.
+    """
+    Run the full RTModel workflow and return the finished model.
 
     Parameters
     ----------
@@ -168,7 +172,9 @@ def run_model(
 
 
 def total_sed(model):
-    """Star + thermal emission + scattered light in mJy on ``model.sed_wave``."""
+    """
+    Star + thermal emission + scattered light in mJy on ``model.sed_wave``.
+    """
     return model.sed_star + model.sed_emit + model.sed_scat
 
 
@@ -180,7 +186,8 @@ def model_at(model, wavelengths):
 
 
 def belt_sed(model):
-    """Thermal emission (mJy) of each belt of a multi-belt model.
+    """
+    Thermal emission (mJy) of each belt of a multi-belt model.
 
     ``model.belt_scale[b, i]`` is the fraction of all grains that belt ``b`` puts in
     annulus ``i``, and ``model.scale[i]`` is the total fraction in that annulus, so
@@ -202,7 +209,10 @@ def belt_sed(model):
 
 
 def plot_sed(model, ax=None, belts=False, title=None):
-    """Log-log SED with the stellar, thermal and scattered components and the photometry."""
+    """
+    Log-log SED with the stellar, thermal and scattered components and the 
+    photometry.
+    """
     if ax is None:
         _, ax = plt.subplots(figsize=(7, 5))
 
@@ -241,7 +251,9 @@ def plot_sed(model, ax=None, belts=False, title=None):
 
 
 def show_image(image, ax=None, log=False, cmap="inferno", title=None):
-    """Display a ``ModelImage`` with north up and east left, axes in arcsec."""
+    """
+    Display a ``ModelImage`` with north up and east left, axes in arcsec.
+    """
     if ax is None:
         _, ax = plt.subplots(figsize=(5, 5))
 
@@ -270,7 +282,9 @@ def show_image(image, ax=None, log=False, cmap="inferno", title=None):
 
 
 def save_figure(fig, name, outdir=OUTPUT):
-    """Save ``fig`` as ``outdir/name`` (creating the directory) and return the path."""
+    """
+    Save ``fig`` as ``outdir/name`` (creating the directory) and return the path.
+    """
     outdir = Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
     path = outdir / name

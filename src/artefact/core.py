@@ -588,9 +588,14 @@ def calculate_luminosity(rstar, tstar):
 
 
 def calculate_mass(lstar):
-    """Mass (solar) of a main-sequence star from its luminosity (inverts Salaris & Cassisi 2005).
+    """
+    Mass (solar) of a main-sequence star from its luminosity 
+    (inverts Salaris & Cassisi 2005).
 
-    L = 0.23 M^2.3 (M < 0.43), M^4 (0.43 <= M < 2), 1.4 M^3.5 (2 <= M < 55), 32000 M (M >= 55).
+    L* = 0.23 M*^2.3 (M* < 0.43), 
+         M*^4 (0.43 <= M* < 2), 
+         1.4 M*^3.5 (2 <= M* < 55), 
+         32000 M* (M* >= 55).
     """
     lum = np.atleast_1d(np.asarray(lstar, dtype=float))
     mass = np.empty_like(lum)
@@ -657,7 +662,7 @@ class StarModel:
 
         self._in_fnu = False  # reset _in_fnu flag
 
-        # rstar and tstar are outputs of the "phoenix" fit, so they need not be given for it
+        # rstar and tstar are outputs of the "phoenix" fit, so they need not be given
         rstar = parameters.get("rstar")
         tstar = parameters.get("tstar")
         dstar = parameters["dstar"]
@@ -1256,7 +1261,9 @@ class RTModel:
             raise ValueError("Calculation of blowout size requires Lstar, Mstar.")
 
         elif "mstar" not in self.parameters and "lstar" in self.parameters:
-            warnings.warn("Warning: Mstar not provided, calculating from Lstar.", stacklevel=2)
+            warnings.warn(
+                "Warning: Mstar not provided, calculating from Lstar.", stacklevel=2
+            )
             self.parameters["mstar"] = float(
                 calculate_mass(self.parameters["lstar"])[0]
             )

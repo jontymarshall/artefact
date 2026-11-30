@@ -1,8 +1,10 @@
-"""Tests for the PHOENIX photosphere fit (artefact.phoenix, artefact.fitting, RTModel stype "phoenix").
+"""Tests for the PHOENIX photosphere fit (artefact.phoenix, artefact.fitting, RTModel 
+stype "phoenix").
 
-The HD 10647 values are a regression against dust_cloud (github.com/jontymarshall/dust_cloud), whose
-stellar fit this code was ported from: the same six points (as dust_cloud fitted them, 2026-11-06) gave the
-same Teff, radius, luminosity, log g and [Fe/H], errors included.
+The HD 10647 values are a regression against dust_cloud 
+(github.com/jontymarshall/dust_cloud), whose stellar fit this code was ported from: 
+the same six points (as dust_cloud fitted them, 2026-11-06) gave the same Teff, 
+radius, luminosity, log g and [Fe/H], errors included.
 """
 
 import numpy as np
@@ -10,7 +12,8 @@ import pytest
 
 from artefact import RTModel, StarModel, fitting, phoenix
 
-# HD 10647 (q1 Eri) between 0.3 and 4 micron: band, wavelength (um), flux (Jy), error (Jy)
+# HD 10647 (q1 Eri) between 0.3 and 4 micron: 
+# band, wavelength (um), flux (Jy), error (Jy)
 HD10647_POINTS = [
     ("Johnson.B", 0.44, 16.081185272450405, 0.20735847232218002),
     ("Johnson.V", 0.55, 23.237785762091583, 0.19262511643184527),

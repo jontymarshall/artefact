@@ -73,7 +73,8 @@ BASE_PARAMS = dict(
 
 
 def fake_mie(m, x):
-    """Deterministic stand-in for ``artefact.core.mie_efficiencies``: (qext, qsca, qback, g)."""
+    """Deterministic stand-in for ``artefact.core.mie_efficiencies``: 
+    (qext, qsca, qback, g)."""
     x = np.asarray(x, dtype=float)
     qext = 2.0 * (1.0 - np.exp(-x))
     return qext, 0.4 * qext, 0.0 * qext, 0.0 * qext
@@ -93,7 +94,8 @@ def model_factory():
 
 @pytest.fixture
 def disc_model(model_factory, monkeypatch):
-    """A model run up to (and including) ``calculate_qabs`` with mocked Mie."""
+    """A model run up to (and including) ``calculate_qabs`` 
+    with mocked Mie."""
     monkeypatch.setattr(art.core, "mie_efficiencies", fake_mie)
     model = model_factory()
     model.make_star()
@@ -214,7 +216,8 @@ def test_new_model_starts_empty():
     assert model.parameters == {}
     for name in ("sed_wave", "sed_star", "sed_emit", "sed_scat", "sed_disc",
                  "sed_rings", "sed_ringe", "ag", "ng", "mg", "oc_nk", "qext",
-                 "qsca", "qabs", "scale", "radii", "dr", "areas", "sigma", "tdust"):  # fmt: skip
+                 "qsca", "qabs", "scale", "radii", "dr", "areas", "sigma", "tdust"):  
+                 # fmt: skip
         assert getattr(model, name) is None, name
     assert model._in_fnu is False
 
@@ -1041,10 +1044,10 @@ def test_disc_mass_rescales_the_model_dust_mass_to_the_mm_size_limit():
     full = art.disc_mass_three_slope(1.0, -3.5, 1.0, 1e3)
     small = art.disc_mass_three_slope(1.0, -3.5, 1.0, 1e2)
     large = art.disc_mass_three_slope(1.0, -3.5, 1.0, 1e4)
+
     def ratio(amax):
-        return (
-            (amax**0.5 - 1.0) / (1e3**0.5 - 1.0)
-        )  # mass up to amax, q = 3.5
+        return (amax**0.5 - 1.0) / (1e3**0.5 - 1.0)  # mass up to amax, q = 3.5
+
     assert small == rel(full / ratio(1e2), 1e-10)
     assert large == rel(full / ratio(1e4), 1e-10)
     assert small > full > large

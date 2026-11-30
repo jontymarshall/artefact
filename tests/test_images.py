@@ -384,7 +384,8 @@ def test_scale_height_does_not_change_a_face_on_thermal_image(disc):
 @pytest.mark.parametrize("aspect", [0.0, 0.2])
 def test_minor_axis_spread_follows_the_vertical_structure(disc, aspect):
     """Variance across the major axis is <y^2> cos^2(i) + <z^2> sin^2(i), with
-    <y^2> = <r^2> / 2 and <z^2> = aspect^2 <r^2>; <r^2> in an annulus is (r1^2 + r2^2) / 2."""
+    <y^2> = <r^2> / 2 and <z^2> = aspect^2 <r^2>; 
+    <r^2> in an annulus is (r1^2 + r2^2) / 2."""
     inc = 80.0
     image = disc.make_image(
         70.0, component="emit", inc=inc, pa=90.0, npix=160, oversample=2, aspect=aspect
