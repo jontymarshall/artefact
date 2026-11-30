@@ -36,7 +36,7 @@ WAVE_FILE = "WAVE_PHOENIX-ACES-AGSS-COND-2011.fits"
 METALLICITY_FOLDERS = {-0.5: "Z-0.5", 0.0: "Z-0.0", 0.5: "Z+0.5"}
 BIN_EDGES_UM = np.logspace(np.log10(0.05), np.log10(5.4), 1201)  # 1200 bins
 LIGHT_SPEED_CM_S = 2.99792458e10
-_FILE_NAME = re.compile(r"lte(\d+)-(\d\.\d\dd\.\d")
+_FILE_NAME = re.compile(r"lte(\d+)-(\d\.\dd\d\.\d)")
 
 
 SIGMA_SB = 5.670374419e-8  # W / m^2 / K^4
