@@ -210,7 +210,7 @@ def belt_sed(model):
 
 def plot_sed(model, ax=None, belts=False, title=None):
     """
-    Log-log SED with the stellar, thermal and scattered components and the 
+    Log-log SED with the stellar, thermal and scattered components and the
     photometry.
     """
     if ax is None:

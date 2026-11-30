@@ -1,11 +1,11 @@
 """
-Stellar SED fit: effective temperature, radius and luminosity from photometry, plus 
+Stellar SED fit: effective temperature, radius and luminosity from photometry, plus
 mass relations.
 
-The photosphere is a PHOENIX model scaled by (R / d)^2 and reddened by a Fitzpatrick 
-(1999) curve. Stars within 100 pc get no extinction; beyond that the pysed rule applies 
-(Av = distance in kpc, Rv = 3.1). Fitting uses lmfit; asymmetric errors come from 
-sampling the fit covariance (plus the distance error) and taking the 16th and 84th 
+The photosphere is a PHOENIX model scaled by (R / d)^2 and reddened by a Fitzpatrick
+(1999) curve. Stars within 100 pc get no extinction; beyond that the pysed rule applies
+(Av = distance in kpc, Rv = 3.1). Fitting uses lmfit; asymmetric errors come from
+sampling the fit covariance (plus the distance error) and taking the 16th and 84th
 percentiles of each fitted or derived quantity.
 """
 
@@ -27,7 +27,7 @@ MODEL_DIR = DATA_DIR / "stellar_models"
 PHOENIX_DIR = (
     MODEL_DIR / "phoenix"
 )  # the full PHOENIX model files, only needed to rebuild the grid
-# a grid rebuilt from the model files; 
+# a grid rebuilt from the model files;
 # kept apart from the committed copy so that copy is always checksummed
 CACHE_PATH = MODEL_DIR / "phoenix_grid_cache.npz"
 SHIPPED_PATH = MODEL_DIR / "phoenix_grid.npz"  # the committed copy of the grid
@@ -54,8 +54,8 @@ MISSING_ERROR_FRACTION = (
 )
 ERROR_FLOOR = 0.03  # photometry errors are never smaller than 3% of the flux
 SAMPLES = 2000
-# Priors on log g and [Fe/H] for the fit (mean, sigma). Photometry alone barely 
-# constrains them and, left free, they inflate the errors of Teff and the radius 
+# Priors on log g and [Fe/H] for the fit (mean, sigma). Photometry alone barely
+# constrains them and, left free, they inflate the errors of Teff and the radius
 # tenfold; these keep the fit physical for a nearby star.
 LOGG_PRIOR_SIGMA_GAIA = 0.3  # around the Gaia GSP-Phot log g, when there is one
 LOGG_PRIOR = (4.4, 0.5)  # dwarfs and subgiants, when there is no Gaia value
@@ -65,7 +65,7 @@ FEH_PRIOR = (0.0, 0.3)  # solar neighbourhood
 @dataclass
 class PhoenixGrid:
     """
-    Binned model spectra: `log_flux_nu[mh, logg, teff, wave]` is log10 of 
+    Binned model spectra: `log_flux_nu[mh, logg, teff, wave]` is log10 of
     the surface F_nu in Jy.
 
     A surface flux times (R / d)^2 is the flux a distant observer sees.
@@ -80,7 +80,7 @@ class PhoenixGrid:
     @staticmethod
     def _bracket(axis: np.ndarray, value: float) -> tuple[int, int, float]:
         """
-        The two neighbouring nodes of `axis` around `value` (clamped to its range) 
+        The two neighbouring nodes of `axis` around `value` (clamped to its range)
         and the weight of the upper one; a one-node axis gives (0, 0, 0).
         """
         if len(axis) == 1:
@@ -99,11 +99,11 @@ class PhoenixGrid:
     def surface_flux_jy(
         self, wave_um: np.ndarray, teff: float, logg: float = 4.5, mh: float = 0.0
     ) -> np.ndarray:
-        """Surface F_nu (Jy) at the given wavelengths for a temperature, log g and [M/H] 
+        """Surface F_nu (Jy) at the given wavelengths for a temperature, log g and [M/H]
         between grid nodes.
 
-        The log flux is interpolated linearly in Teff, log g and [M/H]; values outside 
-        the grid take its edge. Wavelengths past the model's end follow a Rayleigh-Jeans 
+        The log flux is interpolated linearly in Teff, log g and [M/H]; values outside
+        the grid take its edge. Wavelengths past the model's end follow a Rayleigh-Jeans
         tail from its last bin.
         """
         t_low, t_high, t_weight = self._bracket(self.teff, teff)
@@ -128,8 +128,8 @@ def load_grid(
     shipped: Path = SHIPPED_PATH,
     checksum_path: Path = SHIPPED_CHECKSUM_PATH,
 ) -> PhoenixGrid:
-    """The binned grid: the cache if there is one, else the committed copy 
-    (checked against its SHA-256), else built from the model files (minutes) 
+    """The binned grid: the cache if there is one, else the committed copy
+    (checked against its SHA-256), else built from the model files (minutes)
     and cached. Raises FileNotFoundError if there is none."""
     if cache.exists():
         return _read_cache(cache)
@@ -172,7 +172,7 @@ def file_checksum(path: Path) -> str:
 def verify_shipped_grid(
     path: Path = SHIPPED_PATH, checksum_path: Path = SHIPPED_CHECKSUM_PATH
 ) -> None:
-    """Raise ValueError unless the committed grid matches its recorded SHA-256 
+    """Raise ValueError unless the committed grid matches its recorded SHA-256
     (a changed or damaged file)."""
     expected = checksum_path.read_text().split()[0]
     if file_checksum(path) != expected:
@@ -235,7 +235,7 @@ def save_grid(grid: PhoenixGrid, path: Path = CACHE_PATH) -> None:
 
 @dataclass
 class Quantity:
-    """A value with positive lower and upper 1-sigma errors 
+    """A value with positive lower and upper 1-sigma errors
     (None when not determined)."""
 
     value: float
@@ -275,7 +275,7 @@ def extinction_av(distance_pc: float) -> float:
 def reddening_factor(wave_um: np.ndarray, av: float) -> np.ndarray:
     """Multiplicative flux factor 10^(-0.4 A_lambda) from a Fitzpatrick (1999) curve.
 
-    The curve is defined for 0.1-3.3 micron; longward of that the extinction is taken as 
+    The curve is defined for 0.1-3.3 micron; longward of that the extinction is taken as
     zero (it is below 4% of Av there) and shortward of it the 0.1 micron value is used.
     """
     wave = np.asarray(wave_um, dtype=float)
@@ -294,7 +294,7 @@ def reddening_factor(wave_um: np.ndarray, av: float) -> np.ndarray:
 def effective_errors(
     flux: np.ndarray, err: np.ndarray, floor: float = ERROR_FLOOR
 ) -> np.ndarray:
-    """Errors with the calibration floor applied; 
+    """Errors with the calibration floor applied;
     a flux without an error counts as 20% uncertain."""
     err = np.where(np.isfinite(err) & (err > 0), err, MISSING_ERROR_FRACTION * flux)
     return np.maximum(err, floor * flux)
@@ -303,10 +303,10 @@ def effective_errors(
 def sample_covariance(
     mean: list[float], covar: np.ndarray | None, rng: np.random.Generator
 ) -> np.ndarray | None:
-    """Draws from a normal distribution with the fit's covariance, 
+    """Draws from a normal distribution with the fit's covariance,
     or None when there is no usable covariance.
 
-    A covariance that is not quite positive semi-definite (common when a parameter sits 
+    A covariance that is not quite positive semi-definite (common when a parameter sits
     on a bound) is repaired by clipping its negative eigenvalues to zero.
     """
     if covar is None or not np.all(np.isfinite(covar)):
@@ -339,7 +339,7 @@ def stellar_luminosity_lsun(radius_rsun: np.ndarray, teff: np.ndarray) -> np.nda
 
 
 def _model_flux(
-    grid: PhoenixGrid, wave_um: np.ndarray, teff: float, radius_rsun: float, 
+    grid: PhoenixGrid, wave_um: np.ndarray, teff: float, radius_rsun: float,
           distance_pc: float,
     logg: float, mh: float, av: float,
 ) -> np.ndarray:  # fmt: skip
@@ -365,16 +365,16 @@ def fit_star(
     mh_prior: tuple[float, float] | None = None,
 ) -> StellarFit:
     """
-    Fit Teff, radius, log g and [Fe/H] to the photometry between 0.3 and 4 micron 
+    Fit Teff, radius, log g and [Fe/H] to the photometry between 0.3 and 4 micron
     (limits excluded).
 
     The start temperature is the best node of the grid (each with its best scale) unless
     `teff_start` is given; `logg` and `mh` are the start values of log g and [Fe/H] (the
-    Gaia log g is a good start). Both are fitted within the grid's range, between its 
-    nodes, unless `fit_surface` is False or the grid has a single node on that axis. 
+    Gaia log g is a good start). Both are fitted within the grid's range, between its
+    nodes, unless `fit_surface` is False or the grid has a single node on that axis.
     Photometry constrains them weakly, so their errors are wide and a fit that reaches
-    the edge of the grid has no error on that side. `logg_prior` and `mh_prior` are 
-    (mean, sigma) Gaussian priors that pull the fitted value towards the mean; with a 
+    the edge of the grid has no error on that side. `logg_prior` and `mh_prior` are
+    (mean, sigma) Gaussian priors that pull the fitted value towards the mean; with a
     prior the errors are those of the combined fit. Raises ValueError when fewer than
     four usable points are available.
     """
@@ -504,8 +504,8 @@ def main_sequence_mass(luminosity_lsun: np.ndarray) -> np.ndarray:
     (inverts Salaris & Cassisi 2005).
 
     L = 0.23 M^2.3 (M < 0.43),
-        M^4 (0.43 <= M < 2), 
-        1.4 M^3.5 (2 <= M < 55), 
+        M^4 (0.43 <= M < 2),
+        1.4 M^3.5 (2 <= M < 55),
         32000 M (M >= 55).
     """
     lum = np.atleast_1d(np.asarray(luminosity_lsun, dtype=float))

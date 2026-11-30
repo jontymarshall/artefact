@@ -3,7 +3,7 @@
 from importlib.resources import files
 from pathlib import Path
 
-# Real directory inside the installed package 
+# Real directory inside the installed package
 # (or src/artefact/data in an editable install)
 DATA_DIR = Path(str(files("artefact") / "data"))
 

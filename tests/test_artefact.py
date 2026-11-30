@@ -73,7 +73,7 @@ BASE_PARAMS = dict(
 
 
 def fake_mie(m, x):
-    """Deterministic stand-in for ``artefact.core.mie_efficiencies``: 
+    """Deterministic stand-in for ``artefact.core.mie_efficiencies``:
     (qext, qsca, qback, g)."""
     x = np.asarray(x, dtype=float)
     qext = 2.0 * (1.0 - np.exp(-x))
@@ -94,7 +94,7 @@ def model_factory():
 
 @pytest.fixture
 def disc_model(model_factory, monkeypatch):
-    """A model run up to (and including) ``calculate_qabs`` 
+    """A model run up to (and including) ``calculate_qabs``
     with mocked Mie."""
     monkeypatch.setattr(art.core, "mie_efficiencies", fake_mie)
     model = model_factory()
@@ -214,10 +214,29 @@ def test_extrapolate_wavelengths_continues_as_rayleigh_jeans():
 def test_new_model_starts_empty():
     model = RTModel()
     assert model.parameters == {}
-    for name in ("sed_wave", "sed_star", "sed_emit", "sed_scat", "sed_disc",
-                 "sed_rings", "sed_ringe", "ag", "ng", "mg", "oc_nk", "qext",
-                 "qsca", "qabs", "scale", "radii", "dr", "areas", "sigma", "tdust"):  
-                 # fmt: skip
+    for name in (
+        "sed_wave",
+        "sed_star",
+        "sed_emit",
+        "sed_scat",
+        "sed_disc",
+        "sed_rings",
+        "sed_ringe",
+        "ag",
+        "ng",
+        "mg",
+        "oc_nk",
+        "qext",
+        "qsca",
+        "qabs",
+        "scale",
+        "radii",
+        "dr",
+        "areas",
+        "sigma",
+        "tdust",
+    ):
+        # fmt: skip
         assert getattr(model, name) is None, name
     assert model._in_fnu is False
 

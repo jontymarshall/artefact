@@ -42,7 +42,7 @@ COLD = dict(dtype="gauss", rpeak=80.0, rfwhm=30.0, nring=6, mass=3.0)  # ~41.8-1
 
 
 def fake_mie(m, x):
-    """Deterministic stand-in for ``artefact.core.mie_efficiencies``: 
+    """Deterministic stand-in for ``artefact.core.mie_efficiencies``:
     (qext, qsca, qback, g)."""
     x = np.asarray(x, dtype=float)
     qext = 2.0 * (1.0 - np.exp(-x))
@@ -74,7 +74,7 @@ def disc_model(monkeypatch, **overrides):
 
 
 def photometry_from_photosphere(wavelengths, photosphere, factor, lobs):
-    """Fnu (mJy) of ``factor`` times the F_lambda photosphere, 
+    """Fnu (mJy) of ``factor`` times the F_lambda photosphere,
     at wavelengths ``lobs``."""
     return factor * np.interp(lobs, wavelengths, photosphere) * (lobs * UM) ** 2 / C
 
@@ -228,7 +228,7 @@ def test_multi_belt_emission_is_the_sum_of_the_belts(monkeypatch):
     by_belt = share @ per_ring
     assert by_belt.sum(axis=0) == pytest.approx(both.sed_emit, rel=1e-10)
 
-    # the warm belt dominates at short wavelengths, 
+    # the warm belt dominates at short wavelengths,
     # the cold belt (more dust) at long ones
     short = np.argmin(np.abs(both.sed_wave - 20.0))
     assert by_belt[0, short] > by_belt[1, short]

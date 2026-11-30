@@ -1,18 +1,18 @@
 """
 Photometry class with filters for artefact fitting stellar photosphere and dust excess models.
 
-A catalog quotes a flux density for a reference spectrum (F_nu constant, or proportional to 
-1/nu, ...): the flux density of that spectrum which gives the signal the instrument saw. 
+A catalog quotes a flux density for a reference spectrum (F_nu constant, or proportional to
+1/nu, ...): the flux density of that spectrum which gives the signal the instrument saw.
 For a model spectrum F_nu(lambda) the equivalent quoted flux is
 
-    F_quoted = sum_i F_nu(lambda_i) w_i, 
+    F_quoted = sum_i F_nu(lambda_i) w_i,
 
     w_i = T_i g_i dlambda_i / sum_j R_j T_j g_j dlambda_j
 
-where T is the filter's transmission, g = 1/lambda for a photon-counting detector (1/lambda^2 
-for an energy detector), and R the reference spectrum scaled to 1 at its reference wavelength. 
-`response_for` gives the wavelengths lambda_i and weights w_i of a band, so a fit evaluates its 
-model once on those wavelengths and takes one dot product. Band names are mapped to filters by 
+where T is the filter's transmission, g = 1/lambda for a photon-counting detector (1/lambda^2
+for an energy detector), and R the reference spectrum scaled to 1 at its reference wavelength.
+`response_for` gives the wavelengths lambda_i and weights w_i of a band, so a fit evaluates its
+model once on those wavelengths and takes one dot product. Band names are mapped to filters by
 `data/filters.yaml`; the curves are in `data/filters/`.
 """
 
@@ -170,7 +170,7 @@ def load_mapping(path: Path = DEFAULT_MAPPING_PATH) -> BandMap:
 @dataclass(frozen=True)
 class BandResponse:
     """
-    What a band needs from a model: evaluate it at `wave_um`, then `weights @ flux` 
+    What a band needs from a model: evaluate it at `wave_um`, then `weights @ flux`
     is the quoted flux.
     """
 
@@ -206,7 +206,7 @@ def _thinned(curve: FilterCurve) -> tuple[np.ndarray, np.ndarray]:
 
 def band_weights(band: str, curve: FilterCurve, spec: BandSpec) -> BandResponse:
     """
-    Wavelengths and weights of `curve` for a catalog 
+    Wavelengths and weights of `curve` for a catalog
     whose reference spectrum is `spec`'s.
     """
     wave, transmission = _thinned(curve)
@@ -234,8 +234,8 @@ def response_for(
     library: dict[str, FilterCurve] | None = None,
     mapping: BandMap | None = None,
 ) -> BandResponse | None:
-    """The band's response, or None when the band has no filter in the mapping 
-       or the library lacks it."""
+    """The band's response, or None when the band has no filter in the mapping
+    or the library lacks it."""
     library = load_library() if library is None else library
     spec = (mapping or load_mapping()).spec_for(band)
     if spec is None or spec.filter is None or spec.filter not in library:
@@ -248,7 +248,7 @@ def missing_bands(
     library: dict[str, FilterCurve] | None = None,
     mapping: BandMap | None = None,
 ) -> list[str]:
-    """The band names (each once, sorted) that have no usable filter, so they are 
+    """The band names (each once, sorted) that have no usable filter, so they are
     fitted at one wavelength.
 
     A band listed as `monochromatic` (a spectrum bin, a radio flux density) never needs one."""
@@ -278,7 +278,7 @@ class Photometer:
     is_limit: np.ndarray | None = (
         None  # True for an upper limit; None means all are detections
     )
-    # per point: the band's filter response, or None to compare the model at the point's 
+    # per point: the band's filter response, or None to compare the model at the point's
     # wavelength
     responses: list[BandResponse | None] | None = None
     missing_filters: tuple[
@@ -302,8 +302,8 @@ class Photometer:
         err_jy: np.ndarray,
         is_limit: np.ndarray | None = None,
     ) -> Photometer:
-        """Photometry whose points are named bands (data/filters.yaml): a band with a filter is 
-        compared with the model integrated over it, a band without one (or a None name) at its 
+        """Photometry whose points are named bands (data/filters.yaml): a band with a filter is
+        compared with the model integrated over it, a band without one (or a None name) at its
         wavelength."""
         names = list(bands)
         responses = [None if name is None else response_for(name) for name in names]
@@ -323,10 +323,10 @@ class Photometer:
         )
 
     def evaluate(self, model: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
-        """What the instrument would report at each point for `model` 
+        """What the instrument would report at each point for `model`
         (wavelength in micron -> Jy).
 
-        Points with a filter response get the model integrated over the band, as the 
+        Points with a filter response get the model integrated over the band, as the
         catalog defines its flux; the others get the model at the point's wavelength.
         The model is called once.
         """

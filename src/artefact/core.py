@@ -589,12 +589,12 @@ def calculate_luminosity(rstar, tstar):
 
 def calculate_mass(lstar):
     """
-    Mass (solar) of a main-sequence star from its luminosity 
+    Mass (solar) of a main-sequence star from its luminosity
     (inverts Salaris & Cassisi 2005).
 
-    L* = 0.23 M*^2.3 (M* < 0.43), 
-         M*^4 (0.43 <= M* < 2), 
-         1.4 M*^3.5 (2 <= M* < 55), 
+    L* = 0.23 M*^2.3 (M* < 0.43),
+         M*^4 (0.43 <= M* < 2),
+         1.4 M*^3.5 (2 <= M* < 55),
          32000 M* (M* >= 55).
     """
     lum = np.atleast_1d(np.asarray(lstar, dtype=float))
