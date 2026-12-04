@@ -29,8 +29,8 @@ keywords:
   - radiative transfer
   - debris disc
 license: GPL-3.0-only
-version: 0.3.0rc2
-date-released: '2026-12-04'
+version: 1.0.0
+date-released: '2026-12-05'
 preferred-citation:
   type: article
   title: 'Stirred but not shaken: a multiwavelength view of HD 16743''s debris disc'
