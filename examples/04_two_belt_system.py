@@ -7,6 +7,8 @@
    degenerate with the other parameters, so the fit need not recover it.
 3. Image the best-fit system at wavelengths that pick out each belt.
 
+Needs the data: run `artefact-fetch-data` once first (see the README).
+
 Run from anywhere:  python examples/04_two_belt_system.py [--no-show]
 """
 

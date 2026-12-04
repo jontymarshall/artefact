@@ -5,6 +5,10 @@ The HD 10647 values are a regression against dust_cloud
 (github.com/jontymarshall/dust_cloud), whose stellar fit this code was ported from:
 the same six points (as dust_cloud fitted them, 2026-11-06) gave the same Teff,
 radius, luminosity, log g and [Fe/H], errors included.
+
+Those need the PHOENIX grid and the filter curves (`artefact-fetch-data phoenix
+filters`) and are skipped without them. The grid's interpolation and the fit itself
+are also tested on a small blackbody grid made here, which needs no data.
 """
 
 import numpy as np
@@ -49,6 +53,25 @@ def grid():
     return phoenix.load_grid()
 
 
+def blackbody_grid():
+    """A grid shaped like the PHOENIX one whose spectra are blackbodies (pi B_nu):
+    the same for every log g and [M/H], so only Teff matters."""
+    teff = np.arange(3000.0, 12001.0, 250.0)
+    wave_um = np.logspace(np.log10(0.05), np.log10(5.4), 300)
+    nu = 2.99792458e14 / wave_um  # Hz
+    h, k, c = 6.62607015e-27, 1.380649e-16, 2.99792458e10  # cgs
+    b_nu = 2 * h * nu**3 / c**2 / np.expm1(h * nu / (k * teff[:, None]))
+    log_flux = np.log10(np.pi * b_nu * 1e23)  # erg/s/cm2/Hz -> Jy
+    logg, mh = np.array([3.5, 4.0, 4.5]), np.array([-0.5, 0.0, 0.5])
+    cube = np.broadcast_to(log_flux, (len(mh), len(logg), *log_flux.shape)).copy()
+    return phoenix.PhoenixGrid(teff, logg, mh, wave_um, cube)
+
+
+@pytest.fixture(scope="module")
+def bb_grid():
+    return blackbody_grid()
+
+
 def hd10647_arrays():
     bands = [point[0] for point in HD10647_POINTS]
     wave, flux, err = (
@@ -85,16 +108,25 @@ def test_grid_axes(grid):
     assert grid.log_flux_nu.shape == (3, 3, len(grid.teff), len(grid.wave_um))
 
 
-def test_flux_beyond_the_grid_is_a_rayleigh_jeans_tail(grid):
-    flux_100, flux_1000 = grid.surface_flux_jy(np.array([100.0, 1000.0]), 5800.0)
+def test_flux_beyond_the_grid_is_a_rayleigh_jeans_tail(bb_grid):
+    flux_100, flux_1000 = bb_grid.surface_flux_jy(np.array([100.0, 1000.0]), 5800.0)
     assert flux_100 / flux_1000 == pytest.approx(100.0)  # F_nu ~ lambda^-2
 
 
-def test_interpolation_between_nodes_lies_between_them(grid):
+def test_interpolation_between_nodes_lies_between_them(bb_grid):
     wave = np.array([0.55])
-    low, high = grid.teff[10], grid.teff[11]
-    middle = grid.surface_flux_jy(wave, (low + high) / 2)
-    assert grid.surface_flux_jy(wave, low) < middle < grid.surface_flux_jy(wave, high)
+    low, high = bb_grid.teff[10], bb_grid.teff[11]
+    middle = bb_grid.surface_flux_jy(wave, (low + high) / 2)
+    assert (
+        bb_grid.surface_flux_jy(wave, low)
+        < middle
+        < bb_grid.surface_flux_jy(wave, high)
+    )
+
+
+def test_flux_at_a_node_is_the_node_spectrum(bb_grid):
+    flux = bb_grid.surface_flux_jy(bb_grid.wave_um, bb_grid.teff[5], 4.2, 0.1)
+    np.testing.assert_allclose(np.log10(flux), bb_grid.log_flux_nu[0, 0, 5], rtol=1e-12)
 
 
 # --- filters ---
@@ -180,10 +212,24 @@ def test_a_star_made_from_the_grid_is_recovered(grid):
     assert fit.radius_rsun.value == pytest.approx(1.1, abs=0.002)
 
 
-def test_fewer_than_four_points_is_an_error(grid):
+def test_a_blackbody_star_is_recovered_from_the_blackbody_grid(bb_grid):
+    wave = np.array([0.44, 0.55, 0.65, 0.8, 1.235, 1.662, 2.159, 3.35])
+
+    def star(wave_um):
+        return phoenix._model_flux(bb_grid, wave_um, 6400.0, 1.3, 15.0, 4.5, 0.0, 0.0)
+
+    flux = star(wave)
+    fit = phoenix.fit_star(
+        fitting.Photometer(wave, flux, 0.02 * flux), 15.0, bb_grid, fit_surface=False
+    )
+    assert fit.teff.value == pytest.approx(6400.0, rel=2e-3)
+    assert fit.radius_rsun.value == pytest.approx(1.3, rel=2e-3)
+
+
+def test_fewer_than_four_points_is_an_error(bb_grid):
     phot = fitting.Photometer([0.5, 1.0, 2.0], [1.0, 1.0, 1.0], [0.1, 0.1, 0.1])
     with pytest.raises(ValueError, match="need 4"):
-        phoenix.fit_star(phot, 10.0, grid)
+        phoenix.fit_star(phot, 10.0, bb_grid)
 
 
 def test_upper_limits_are_not_fitted(grid):

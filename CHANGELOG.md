@@ -4,7 +4,7 @@ All notable changes to artefact are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [0.3.0rc1] - 2026-12-04
+## [0.3.0rc2] - 2026-12-04
 
 First release as an installable package.
 
@@ -15,20 +15,23 @@ First release as an installable package.
 - `RTModel.make_image` for resolved thermal and scattered-light images, and `ModelImage.writeto` for FITS output.
 - `RTModel.calculate_disc_mass`, extending the dust mass to the planetesimal belt (Krivov & Wyatt 2021).
 - PHOENIX photosphere fitting (`stype="phoenix"`) and filter-integrated photometry (`Photometer`).
-- Bundled data (dust optical constants, stellar spectra, PHOENIX grid, filter curves) found by name with `artefact.data_path` and `artefact.list_data`.
+- `artefact-fetch-data` (or `python -m artefact.fetch_data`) downloads the third-party data, which artefact does not ship: filter curves and `filters.yaml` (SVO), astronomical silicate optical constants (Draine 2003), G2V and A0V spectra (BT-NextGen via SVO) and, on request, the PHOENIX grid. Each dataset is made by a script in `artefact/data/` that can also run on its own.
+- `ARTEFACT_DATA_DIR`: keep the data in a folder of your choice instead of the package's `data` folder.
+- Data files are found by name with `artefact.data_path` and listed with `artefact.list_data`; a missing file's error names the fetch command.
 - Four example scripts and Jupyter notebooks: SED modelling, fitting photometry, resolved imaging, and a two-belt system.
-- Test suite, CI on Python 3.10-3.13 (Linux, Windows, macOS), and a trusted-publishing release workflow.
-- `CITATION.cff` and `NOTICE` (provenance of the bundled data).
+- Test suite, CI on Python 3.10-3.13 (Linux, Windows, macOS), and a trusted-publishing release workflow. Tests whose data has not been fetched are skipped (`ARTEFACT_REQUIRE_DATA` makes them fail instead); CI fetches and caches the data.
+- `CITATION.cff` and `NOTICE` (copyright, and the sources of the third-party data).
 
 ### Changed
 - The code is a `src/artefact` package; install it with `pip install artefact`.
 - The stellar model is its own class: `StarModel` holds `read_star`, `read_json`, `fit_phoenix` and `scale_star`, and `RTModel.make_star` uses it. `RTModel.scale_star` is now a separate, explicit step; `make_star` no longer scales to the photometry.
-- The bundled G2V and A0V spectra are stored as compressed `.npz` archives (about 1.4 MB each instead of 13 MB). `read_star` reads either `.npz` or a text table.
+- The G2V and A0V spectra are stored as compressed `.npz` archives (about 1.4 MB each instead of 13 MB). `read_star` reads either `.npz` or a text table.
 - Dust emission and scattering size their arrays from the real number of annuli, so multi-belt discs work.
 
 ### Fixed
+- `build_grid` finds the PHOENIX model files again (their file-name pattern matched none, so the grid could not be rebuilt).
 - `blowout_size` and `calculate_mass` are no longer compiled with numba, which could not handle them.
-- Files named in a parameter file (`composition`, `model`) are looked up in the bundled data as well as the working directory.
+- Files named in a parameter file (`composition`, `model`) are looked up in the data directory as well as the working directory.
 
 ### Removed
 - Scripts using the pre-0.3 API (`RTModel.get_parameters(model, ...)` workflow).

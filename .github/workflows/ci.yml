@@ -22,12 +22,44 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install ruff
       - run: ruff check .
-      # Enable once the code base has been through `ruff format`:
       - run: ruff format --check .
+
+  data:
+    # artefact ships no data. Fetch it once (filters, astrosil, spectra; the 3.7 GB
+    # PHOENIX grid is left out and its tests are skipped), cache it until a fetch
+    # script changes, and hand it to the other jobs as an artifact.
+    name: fetch the data
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v5
+        id: cache
+        with:
+          path: artefact-data
+          key: artefact-data-${{ hashFiles('src/artefact/data/**/fetch_*.py') }}
+      - name: Download from SVO and Princeton
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          python -m pip install numpy astropy
+          for script in filters/fetch_filters.py optical_constants/fetch_astrosil.py                         stellar_models/fetch_spectra.py; do
+            python "src/artefact/data/$script" --dest artefact-data
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: artefact-data
+          path: artefact-data/
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python-version }})
+    needs: data
     runs-on: ${{ matrix.os }}
+    env:
+      ARTEFACT_DATA_DIR: ${{ github.workspace }}/artefact-data
+      # missing data fails these tests instead of skipping them
+      ARTEFACT_REQUIRE_DATA: filters,astrosil,spectra
     strategy:
       fail-fast: false
       matrix:
@@ -42,12 +74,17 @@ jobs:
           cache-dependency-path: pyproject.toml
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -e ".[test]"
+      - uses: actions/download-artifact@v7
+        with:
+          name: artefact-data
+          path: artefact-data/
       - run: python -m pytest
 
   package:
     # Build the sdist and wheel, then use the *installed wheel* from outside the
-    # repository: this is what catches missing data files and cwd-relative paths.
+    # repository: this is what catches packaging mistakes and cwd-relative paths.
     name: build and smoke-test the wheel
+    needs: data
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -62,26 +99,33 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/venv"
           "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl matplotlib
-      - name: Bundled data is in the wheel
-        working-directory: ${{ runner.temp }}
+      - name: No third-party data in the wheel or sdist
         run: |
-          "$RUNNER_TEMP/venv/bin/python" - <<'PY'
-          import artefact
+          python - <<'PY'
+          import glob, tarfile, zipfile
 
-          expected = {
-              "optical_constants": {"astrosil.lnk"},
-              "stellar_models": {"G2V_spectrum.npz", "A0V_spectrum.npz", "phoenix_grid.npz"},
-          }
-          for kind, names in expected.items():
-              missing = names - set(artefact.list_data(kind))
-              assert not missing, f"{kind}: missing {missing}"
-          assert artefact.list_data("filters"), "no filter curves in the wheel"
-          print("artefact", artefact.__version__, "data OK")
+          data = (".csv", ".lnk", ".npz", ".sha256", ".yaml", ".fits")
+          wheel = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
+          sdist = tarfile.open(glob.glob("dist/*.tar.gz")[0]).getnames()
+          for name, files in (("wheel", wheel), ("sdist", sdist)):
+              shipped = [f for f in files if "/data/" in f and f.endswith(data)]
+              assert not shipped, f"{name} ships data: {shipped}"
+          scripts = [f for f in wheel if "/data/" in f and "/fetch_" in f]
+          assert len(scripts) == 4, f"fetch scripts in the wheel: {scripts}"
+          print("no data shipped; fetch scripts:", scripts)
           PY
+      - name: The fetch command is installed
+        run: |
+          "$RUNNER_TEMP/venv/bin/artefact-fetch-data" --help
+      - uses: actions/download-artifact@v7
+        with:
+          name: artefact-data
+          path: ${{ runner.temp }}/artefact-data/
       - name: Run an example from outside the repository
         working-directory: ${{ runner.temp }}
         env:
           MPLBACKEND: Agg
+          ARTEFACT_DATA_DIR: ${{ runner.temp }}/artefact-data
         run: |
           "$RUNNER_TEMP/venv/bin/python" "$GITHUB_WORKSPACE/examples/01_sed_single_belt.py" --no-show
       - uses: actions/upload-artifact@v6

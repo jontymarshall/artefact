@@ -18,7 +18,7 @@ import takes a few seconds while numba loads.
 
 # metadata
 __author__ = "Jonathan P. Marshall"
-__version__ = "0.3.0rc1"
+__version__ = "0.3.0rc2"
 __copyright__ = "2023-26, Jonathan P. Marshall"
 __license__ = "GNU GPL V3"
 __url__ = "https://github.com/jontymarshall/artefact"

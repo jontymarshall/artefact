@@ -5,4 +5,5 @@ graft examples
 graft notebooks 
 graft docs
 prune examples/output
-global-exclude *~ *.py[cod] *.so .DS_Store
+global-exclude *~ *.py[cod] *.so .DS_Store *.csv *.lnk *.npz *.sha256
+recursive-exclude src/artefact/data *.yaml *.fits *.part

@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 import yaml
 
-from ._data import DATA_DIR
+from ._data import DATA_DIR, FETCH_HINT
 
 FILTER_DIR = DATA_DIR / "filters"
 DEFAULT_MAPPING_PATH = DATA_DIR / "filters.yaml"
@@ -156,6 +156,8 @@ def load_mapping(path: Path = DEFAULT_MAPPING_PATH) -> BandMap:
     """
     Read data/filters.yaml (cached).
     """
+    if not path.is_file():
+        raise FileNotFoundError(f"No filter mapping {path}. {FETCH_HINT}")
     document = yaml.safe_load(path.read_text(encoding="utf-8"))
     exact = {
         band: _spec(entry) for band, entry in (document.get("bands") or {}).items()

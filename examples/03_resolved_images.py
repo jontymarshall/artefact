@@ -4,6 +4,8 @@ Uses the HD 104860-like belt (60-170 au at 48 pc) to make thermal images at 70 u
 1.3 mm, a scattered-light image at 1.6 um, the effect of inclination and beam size,
 and writes a FITS file.
 
+Needs the data: run `artefact-fetch-data` once first (see the README).
+
 Run from anywhere:  python examples/03_resolved_images.py [--no-show]
 """
 

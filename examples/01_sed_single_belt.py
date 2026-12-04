@@ -4,6 +4,8 @@ Builds a solar twin at 10 pc with a 40-60 au belt, runs the radiative transfer a
 plots the stellar, thermal and scattered-light components, then shows how the
 dust temperature varies with radius and grain size.
 
+Needs the data: run `artefact-fetch-data` once first (see the README).
+
 Run from anywhere:  python examples/01_sed_single_belt.py [--no-show]
 """
 

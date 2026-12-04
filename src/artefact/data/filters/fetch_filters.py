@@ -238,7 +238,7 @@ YAML_HEADER = """\
 # Curves
 # ---------------------------------------------------------------------------
 
-SVO_URL = "http://svo2.cab.inta-csic.es/theory/fps/fps.php"
+SVO_URL = "https://svo2.cab.inta-csic.es/theory/fps/fps.php"
 TIMEOUT_SECONDS = 60
 ANGSTROM_PER_UM = 1e4
 LIGHT_SPEED_UM_GHZ = 299792.458  # wavelength_um = this / frequency_GHz

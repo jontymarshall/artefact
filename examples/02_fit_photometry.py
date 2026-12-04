@@ -5,6 +5,8 @@ grain size slope, minimum grain size and belt radius to the infrared excess with
 The thermal emission uses the quick blackbody-temperature mode during the fit and the
 full solution for the final model.
 
+Needs the data: run `artefact-fetch-data` once first (see the README).
+
 Run from anywhere:  python examples/02_fit_photometry.py [--no-show]
 """
 

@@ -1,6 +1,12 @@
 filters/*.csv, filters.yaml
-    Photometric filter transmission curves can be obtained from the SVO Filter
-    Profile Service (http://svo2.cab.inta-csic.es/theory/fps/; Rodrigo, Esplin
-    & Jimenez 2012; Rodrigo & Solano 2020), with the ALMA, Spitzer IRS and
-    JCMT SCUBA-2 curves built for artefact using fetch_filters.py. The source
-    of each curve is recorded in the comment header of its file.
+    Photometric filter transmission curves from the SVO Filter Profile Service
+    (https://svo2.cab.inta-csic.es/theory/fps/; Rodrigo, Esplin & Jimenez 2012;
+    Rodrigo & Solano 2020), with ALMA (standard continuum spectral windows, and the
+    REASONS Band 6 setup of Matra et al. 2025) and Spitzer IRS (Chen et al. 2014)
+    curves built for artefact. The source of each curve is recorded in the comment
+    header of its file. filters.yaml maps photometry band names to the curves.
+
+    Make them with:  artefact-fetch-data filters
+    or, in this folder:  python fetch_filters.py
+    The names to download and the band mapping are lists at the top of
+    fetch_filters.py; edit them there to add a filter.

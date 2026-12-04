@@ -1,11 +1,21 @@
+stellar_models/G2V_spectrum.npz, stellar_models/A0V_spectrum.npz
+    BT-NextGen (AGSS2009) model atmospheres (Allard, Homeier & Freytag 2012) for
+    Teff = 5700 K and 10000 K, log g = 4.5, [M/H] = 0, from the SVO Theoretical
+    Spectra service (https://svo2.cab.inta-csic.es/theory/newov2/). The numbers are
+    unchanged from SVO's text tables, except that rows at zero wavelength are
+    dropped; they are stored as compressed NumPy archives with SVO's comment header.
+
+    Make them with:  artefact-fetch-data spectra
+    or, in this folder:  python fetch_spectra.py
+    Add other models to SPECTRA at the top of fetch_spectra.py.
+
 stellar_models/phoenix_grid.npz, phoenix_grid.sha256
     A grid of PHOENIX-ACES-AGSS-COND-2011 synthetic spectra (Husser et al. 2013,
-    A&A 553, A6; http://phoenix.astro.physik.uni-goettingen.de), reduced and
-    resampled by artefact (see src/artefact/phoenix.py).
+    A&A 553, A6; https://phoenix.astro.physik.uni-goettingen.de), Teff 3000-12000 K,
+    log g 3.5-4.5, [M/H] -0.5 to +0.5, binned by artefact (src/artefact/phoenix.py).
+    Only needed for stype="phoenix".
 
-stellar_models/G2V_spectrum.npz, stellar_models/A0V_spectrum.npz
-    BT-NextGen (AGSS2009) model atmospheres (Allard, Homeier & Freytag 2012), obtained
-    through the SVO Theoretical Spectra service (http://svo2.cab.inta-csic.es/theory/).
-    The numbers are unchanged from the SVO text tables; they were converted to NumPy
-    .npz archives to reduce their size (see contrib/svo_to_npz.py), and the original
-    comment header of each table is stored in the archive.
+    Make it with:  artefact-fetch-data phoenix
+    or, in this folder:  python fetch_phoenix.py [--clean]
+    This downloads 595 model files (about 3.7 GB) into phoenix/; --clean deletes
+    them once the grid (2.4 MB) is built.

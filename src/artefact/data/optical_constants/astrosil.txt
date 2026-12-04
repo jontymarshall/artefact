@@ -1,3 +1,11 @@
 optical_constants/astrosil.lnk
     Complex refractive index (n, k) of astronomical silicate (Draine 2003b, ApJ 598,
-    1026 obtained from https://www.astro.princeton.edu/~draine/dust/dust.diel.html).
+    1026), from file callindex.out_silD03 of
+    https://www.astro.princeton.edu/~draine/dust/dust.diel.html, converted to
+    columns of wavelength (micron), n and k.
+
+    Make it with:  artefact-fetch-data astrosil
+    or, in this folder:  python fetch_astrosil.py
+
+    Other compositions: any table of wavelength (micron), n and k in this folder
+    (or anywhere, by path) is used with composition="<file name without .lnk>".

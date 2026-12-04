@@ -1,77 +1,205 @@
-"""Tests for the bundled-data resolver (``artefact._data``) and the files it finds.
+"""Tests for the data resolver (``artefact._data``), the fetch scripts, and the files
+they make.
 
-These guard the failure that only shows up after ``pip install``: a data file that is
-missing from the package, or a bare name such as ``composition: astrosil`` that is only
-found when Python happens to run from the repository.
+artefact ships no data: ``artefact-fetch-data`` downloads it (see tests/conftest.py
+for how tests that need it are skipped when it is missing). These guard the failures
+that only show up after ``pip install``: a fetch script or note missing from the
+package, data looked for in the wrong place, or a bare name such as
+``composition: astrosil`` that is only found when Python runs from the repository.
 
-1. The bundled data is present (what the wheel must ship).
+1. The package's data folder, ``ARTEFACT_DATA_DIR`` and the fetch scripts (offline).
 2. ``data_path`` lookup order, suffixes and error messages.
 3. The readers use it: ``RTModel.read_optical_constants`` and ``StarModel.read_star``
-   / ``read_json``, with bundled names, local files and absolute paths.
+   / ``read_json``, with fetched names, local files and absolute paths.
 """
 
+import importlib.util
 import json
+import os
+import subprocess
+import sys
 
 import numpy as np
 import pytest
 
 import artefact as art
-from artefact._data import DATA_DIR, KINDS, data_path, list_data
+from artefact._data import (
+    DATA_DIR,
+    FETCH_HINT,
+    KINDS,
+    NOTES,
+    PACKAGE_DATA_DIR,
+    data_path,
+    list_data,
+)
+from artefact.fetch_data import SCRIPTS
 
-# Every file the examples and the PHOENIX fit rely on. If one is dropped on purpose,
-# remove it here and from the readers; if it is missing from a wheel, this fails.
+# The files `artefact-fetch-data` makes that the examples and the PHOENIX fit rely
+# on, by dataset (see conftest.DATASETS).
 EXPECTED = {
-    "optical_constants": ["astrosil.lnk"],
-    "stellar_models": [
-        "A0V_spectrum.npz",
-        "G2V_spectrum.npz",
-        "phoenix_grid.npz",
-        "phoenix_grid.sha256",
-    ],
+    "astrosil": ("optical_constants", ["astrosil.lnk"]),
+    "spectra": ("stellar_models", ["A0V_spectrum.npz", "G2V_spectrum.npz"]),
+    "phoenix": ("stellar_models", ["phoenix_grid.npz", "phoenix_grid.sha256"]),
 }
 
 
+def load_script(relative):
+    """Import a fetch script from the package's data folder (it is not a module)."""
+    path = PACKAGE_DATA_DIR / relative
+    spec = importlib.util.spec_from_file_location(path.stem, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 # ---------------------------------------------------------------------------
-# 1. Bundled data
+# 1. The data folder and the fetch scripts
 # ---------------------------------------------------------------------------
 
 
-def test_data_directory_layout():
-    assert DATA_DIR.is_dir()
-    assert (DATA_DIR / "filters.yaml").is_file()
+def test_the_package_holds_the_fetch_scripts_and_notes():
+    for relative in SCRIPTS.values():
+        assert (PACKAGE_DATA_DIR / relative).is_file(), relative
     for kind in KINDS:
-        assert (DATA_DIR / kind).is_dir(), kind
+        notes = [p.name for p in (PACKAGE_DATA_DIR / kind).glob("*.txt")]
+        assert set(notes) & NOTES, kind
 
 
 @pytest.mark.parametrize(
-    "kind, name", [(k, n) for k, names in EXPECTED.items() for n in names]
+    "kind, name",
+    [
+        pytest.param(kind, n, marks=pytest.mark.data(dataset))
+        for dataset, (kind, names) in EXPECTED.items()
+        for n in names
+    ],
 )
-def test_expected_files_are_bundled(kind, name):
+def test_fetched_files_are_in_the_data_directory(kind, name):
     assert name in list_data(kind)
     assert (DATA_DIR / kind / name).stat().st_size > 0
 
 
-def test_filter_library_is_bundled():
+@pytest.mark.data("filters")
+def test_filter_library_is_fetched():
     curves = list_data("filters")
     assert len(curves) > 10
     assert all(name.endswith(".csv") for name in curves)
 
 
-def test_list_data_is_sorted_and_only_lists_files():
+def test_list_data_is_sorted_and_only_lists_data_files():
     for kind in KINDS:
         names = list_data(kind)
         assert names == sorted(names)
         assert all((DATA_DIR / kind / name).is_file() for name in names)
+        assert not any(name.endswith(".py") or name in NOTES for name in names)
 
 
-def test_package_paths_point_at_the_bundled_data():
-    from artefact import fitting, phoenix
+def test_list_data_of_a_missing_folder_is_empty(tmp_path, monkeypatch):
+    monkeypatch.setattr("artefact._data.DATA_DIR", tmp_path)
+    assert list_data("filters") == []
+
+
+def test_artefact_data_dir_sets_the_data_directory(tmp_path):
+    code = (
+        "import artefact._data as d, artefact.fitting as f;"
+        " print(d.DATA_DIR, f.FILTER_DIR, sep='\\n')"
+    )
+    env = {**os.environ, "ARTEFACT_DATA_DIR": str(tmp_path)}
+    output = subprocess.run(
+        [sys.executable, "-c", code],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    assert output == [str(tmp_path), str(tmp_path / "filters")]
+
+
+@pytest.mark.data("filters")
+def test_package_paths_point_at_the_filters():
+    from artefact import fitting
 
     assert fitting.FILTER_DIR.is_dir()
     assert fitting.DEFAULT_MAPPING_PATH.is_file()
-    assert phoenix.SHIPPED_PATH.is_file()
-    assert phoenix.SHIPPED_CHECKSUM_PATH.is_file()
-    phoenix.verify_shipped_grid()  # the grid matches its checksum
+
+
+@pytest.mark.data("phoenix")
+def test_fetched_grid_matches_its_checksum():
+    from artefact import phoenix
+
+    phoenix.verify_shipped_grid()
+
+
+def test_fetch_data_command_lists_every_dataset():
+    from artefact import fetch_data
+
+    with pytest.raises(SystemExit) as stop:
+        fetch_data.main(["--help"])
+    assert stop.value.code == 0
+    with pytest.raises(SystemExit):
+        fetch_data.main(["no_such_dataset"])
+
+
+def test_fetch_filters_writes_curves_artefact_can_read(tmp_path):
+    from artefact import fitting
+
+    script = load_script(SCRIPTS["filters"])
+    curves = script.built_curves()  # ALMA and IRS: made here, no download
+    for curve in curves.values():
+        path = script.write_curve(curve, tmp_path)
+        assert path.name == script.file_name(curve.name)
+        assert script.read_name(path) == curve.name
+        back = fitting.read_filter(path)
+        assert back.name == curve.name and back.detector == curve.detector
+        np.testing.assert_allclose(back.wave_um, curve.wave_um, rtol=1e-8)
+        np.testing.assert_array_equal(back.transmission, curve.transmission)
+
+
+def test_fetch_filters_mapping_is_what_artefact_reads(tmp_path):
+    from artefact import fitting
+
+    script = load_script(SCRIPTS["filters"])
+    mapping = fitting.load_mapping(script.write_mapping(tmp_path / "filters.yaml"))
+    assert set(mapping.exact) == set(script.BANDS)
+    assert mapping.spec_for("WISE.W3").index == 2.0
+    assert mapping.spec_for("MIPS.24um").blackbody_k == 10000
+    assert mapping.spec_for("ALMA.1.27mm").filter == "ALMA/ALMA.B6.REASONS"
+    assert mapping.spec_for("IRS.12.5um").filter is None  # monochromatic
+    # every filter the mapping names is one the script makes
+    assert script.mapped_filters() <= set(script.SVO_FILTERS) | set(
+        script.built_curves()
+    )
+
+
+def test_fetch_astrosil_converts_the_draine_table():
+    script = load_script(SCRIPTS["astrosil"])
+    text = (
+        " ICOMP=17: Draine 2003 astrosilicate\n"
+        "  0.1000 = grain radius (micron)\n"
+        "   20.00 = grain temperature (K)\n"
+        "       2 = number of wavelengths\n"
+        "  wave(um)      eps_1-1    eps_2      Re(n)-1     Im(n)\n"
+        "1.000000E+01  1.0E+00 1.0E-01  7.0E-01 9.0E-02\n"
+        "1.000000E-01  2.0E+00 2.0E-01  9.0E-01 5.0E-02\n"
+    )
+    wave, n, k = script.convert(text)
+    assert wave.tolist() == [0.1, 10.0]  # ascending
+    assert n == pytest.approx([1.9, 1.7])
+    assert k == pytest.approx([0.05, 0.09])
+    with pytest.raises(ValueError, match="expected 3 rows"):
+        script.convert(text.replace("       2 =", "       3 ="))
+
+
+def test_fetch_phoenix_file_names_match_what_build_grid_reads():
+    from artefact import phoenix
+
+    script = load_script(SCRIPTS["phoenix"])
+    files = script.model_files()
+    assert len(files) == 1 + len(script.TEFF) * len(script.LOGG) * len(script.MH)
+    folders = set(phoenix.METALLICITY_FOLDERS.values())
+    for _url, relative in files[1:]:
+        assert relative.parent.name in folders
+        assert phoenix._FILE_NAME.match(relative.name), relative.name
+    assert files[0][1].name == phoenix.WAVE_FILE
 
 
 # ---------------------------------------------------------------------------
@@ -79,12 +207,14 @@ def test_package_paths_point_at_the_bundled_data():
 # ---------------------------------------------------------------------------
 
 
-def test_bare_name_resolves_to_the_bundled_file():
+@pytest.mark.data("astrosil")
+def test_bare_name_resolves_to_the_fetched_file():
     path = data_path("optical_constants", "astrosil", suffixes=(".lnk",))
     assert path == DATA_DIR / "optical_constants" / "astrosil.lnk"
     assert path.is_file()
 
 
+@pytest.mark.data("astrosil")
 def test_bare_name_resolves_from_any_working_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     path = data_path("optical_constants", "astrosil", suffixes=(".lnk",))
@@ -92,11 +222,13 @@ def test_bare_name_resolves_from_any_working_directory(tmp_path, monkeypatch):
     assert path.resolve() == (DATA_DIR / "optical_constants" / "astrosil.lnk").resolve()
 
 
+@pytest.mark.data("spectra")
 def test_name_with_extension_needs_no_suffix():
-    path = data_path("stellar_models", "phoenix_grid.npz")
-    assert path == DATA_DIR / "stellar_models" / "phoenix_grid.npz"
+    path = data_path("stellar_models", "G2V_spectrum.npz")
+    assert path == DATA_DIR / "stellar_models" / "G2V_spectrum.npz"
 
 
+@pytest.mark.data("astrosil")
 def test_suffixes_are_tried_in_order():
     # "astrosil" itself does not exist, so the empty suffix misses and ".lnk" hits
     path = data_path("optical_constants", "astrosil", suffixes=("", ".lnk"))
@@ -124,6 +256,7 @@ def test_name_with_a_folder_does_not_fall_back_to_the_bundled_data():
         data_path("optical_constants", "somewhere/astrosil", suffixes=(".lnk",))
 
 
+@pytest.mark.data("astrosil")
 def test_missing_file_error_lists_what_was_tried_and_what_is_bundled():
     with pytest.raises(FileNotFoundError) as error:
         data_path("optical_constants", "no_such_dust", suffixes=(".lnk",))
@@ -131,7 +264,8 @@ def test_missing_file_error_lists_what_was_tried_and_what_is_bundled():
     message = str(error.value)
     assert "no_such_dust.lnk" in message
     assert str(DATA_DIR / "optical_constants") in message
-    assert "astrosil.lnk" in message  # the bundled alternatives are named
+    assert "astrosil.lnk" in message  # the fetched alternatives are named
+    assert FETCH_HINT in message  # and how to fetch more
 
 
 def test_unknown_kind_is_an_error():
@@ -164,6 +298,7 @@ STAR = dict(
 )
 
 
+@pytest.mark.data("astrosil")
 def test_bundled_optical_constants_by_bare_name(tmp_path, monkeypatch):
     monkeypatch.chdir(
         tmp_path
@@ -190,6 +325,7 @@ def test_optical_constants_from_a_user_file(tmp_path):
     assert model.oc_nk == pytest.approx(1.5 - 0.1j)
 
 
+@pytest.mark.data("astrosil")
 def test_optical_constants_missing_file_names_the_bundled_ones(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     model = art.RTModel()
@@ -199,6 +335,7 @@ def test_optical_constants_missing_file_names_the_bundled_ones(tmp_path, monkeyp
         model.read_optical_constants()
 
 
+@pytest.mark.data("spectra")
 def test_read_star_with_a_bundled_spectrum(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     star = art.StarModel()
@@ -218,6 +355,7 @@ def test_read_star_with_a_bundled_spectrum(tmp_path, monkeypatch):
     assert np.array_equal(spectrum, spectrum_again)
 
 
+@pytest.mark.data("spectra")
 @pytest.mark.parametrize("name", ["G2V_spectrum", "A0V_spectrum"])
 def test_bundled_spectra_are_complete_physical_models(name):
     star = art.StarModel()

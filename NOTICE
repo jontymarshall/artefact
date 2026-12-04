@@ -2,9 +2,19 @@ artefact
 Copyright (c) 2023-2026 Jonathan P. Marshall, Robin Young and Shane Hengst.
 Distributed under the GNU General Public License v3.0 (see LICENSE).
 
-Data bundled in src/artefact/data
----------------------------------
-Data files from public third party sources are not included in the artefact
-repository. Information on how to retrieve these files and format them for
-use with artefact is provided in the relevant data subfolders. A script is
-provided to generate the filter library.
+Third-party data
+----------------
+artefact does not include or redistribute data from third-party sources. The
+command `artefact-fetch-data` (scripts in src/artefact/data/) downloads them from
+their providers and converts them to the formats artefact reads:
+
+    filters            SVO Filter Profile Service (Rodrigo, Esplin & Jimenez 2012;
+                       Rodrigo & Solano 2020)
+    astrosil           Draine (2003b, ApJ 598, 1026) astronomical silicate
+    spectra            BT-NextGen (AGSS2009) models (Allard, Homeier & Freytag
+                       2012), via the SVO Theoretical Spectra service
+    phoenix            PHOENIX-ACES-AGSS-COND-2011 spectra (Husser et al. 2013)
+
+The downloaded data remain under the terms of their providers. The note (.txt) in
+each folder of src/artefact/data gives the sources in full; please cite them when
+you use the data.
