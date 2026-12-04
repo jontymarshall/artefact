@@ -7,6 +7,12 @@ artefact.egg-info
 #Output files
 *.png
 *.fits
+#Data files
+filters.yaml
+*.csv
+*.lnk 
+*.npz
+*.sha256
 
 #Build and tool caches
 dist/

@@ -1,0 +1,3 @@
+optical_constants/astrosil.lnk
+    Complex refractive index (n, k) of astronomical silicate (Draine 2003b, ApJ 598,
+    1026 obtained from https://www.astro.princeton.edu/~draine/dust/dust.diel.html).
