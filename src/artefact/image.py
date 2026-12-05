@@ -60,6 +60,52 @@ def convolve_beam(image, beam):
     return fftconvolve(image, psf / np.sum(psf), mode="same")
 
 
+def make_noise(shape, beam, noise, rng=None):
+    """
+    Random noise map with a given rms, correlated over a beam.
+
+    Gaussian white noise is convolved with the beam (see ``convolve_beam``) and
+    scaled so that the standard deviation of the map is exactly ``noise``. The white
+    noise is drawn on a grid padded by the beam's half-width and then cropped, so the
+    noise is the same at the edges of the map as at its centre.
+
+    Parameters
+    ----------
+    shape : tuple of int
+        (rows, columns) of the noise map.
+    beam : float, 2D float array, kernel object or None
+        As in ``convolve_beam``: a circular Gaussian FWHM in pixels, a PSF array or
+        an object with a 2D ``array`` attribute. None gives uncorrelated noise.
+    noise : float
+        Rms of the map, in the unit of the image it is added to.
+    rng : int, numpy Generator or None
+        Seed or generator of the random numbers; None draws a fresh seed.
+
+    Returns
+    -------
+    noisemap : 2D float array
+        Noise map with the given shape and a standard deviation of ``noise``.
+
+    """
+    if not noise > 0.0:
+        raise ValueError(f"'noise' must be positive, got {noise!r}.")
+    rng = np.random.default_rng(rng)
+    nrow, ncol = (int(n) for n in shape)
+
+    if beam is None:
+        noisemap = rng.standard_normal((nrow, ncol))
+    else:
+        kernel = beam.array if hasattr(beam, "array") else beam
+        if np.ndim(kernel) == 0:  # gaussian_filter truncates at 4 sigma
+            margin = int(np.ceil(4.0 * kernel * FWHM_TO_SIGMA)) + 1
+        else:
+            margin = max(np.shape(kernel)) // 2 + 1
+        white = rng.standard_normal((nrow + 2 * margin, ncol + 2 * margin))
+        noisemap = convolve_beam(white, beam)[margin:-margin, margin:-margin]
+
+    return noisemap * (noise / np.std(noisemap))
+
+
 def henyey_greenstein(cos_theta, g):
     """
     Henyey-Greenstein phase function, normalised to 1 over the sphere.
@@ -220,6 +266,11 @@ class ModelImage:
     phase : tuple or None
         (g1, g2, weight) of the phase function applied to the scattered light, or
         None if the scattering was isotropic or there was none.
+    noisydata : 2D float array or None
+        ``data`` plus a random noise map correlated over the beam (see
+        ``make_noise``), or None if no noise was requested.
+    noise : float or None
+        Rms of the noise in ``noisydata``, in the unit given by ``unit``.
 
     """
 
@@ -233,6 +284,8 @@ class ModelImage:
     beam: object = None
     aspect: float = None
     phase: tuple = None
+    noisydata: np.ndarray = None
+    noise: float = None
 
     def header(self):
         """Return FITS header cards (a dict) with a tangent-plane offset WCS."""
@@ -258,15 +311,30 @@ class ModelImage:
             cards["ASPECT"] = float(self.aspect)
         if self.phase is not None:
             cards["HGG1"], cards["HGG2"], cards["HGWEIGHT"] = map(float, self.phase)
+        if self.noise is not None:
+            cards["NOISE"] = float(self.noise)
         if isinstance(self.beam, (int, float, np.floating)):
             cards["BMAJ"] = cards["BMIN"] = self.beam / ARCSEC_PER_DEG
             cards["BPA"] = 0.0
         return cards
 
     def writeto(self, filename, overwrite=True):
-        """Write the image to a FITS file (requires astropy)."""
+        """
+        Write the image to a FITS file (requires astropy).
 
-        hdu = fits.PrimaryHDU(np.asarray(self.data, dtype=np.float32))
-        for key, value in self.header().items():
-            hdu.header[key] = value
-        hdu.writeto(filename, overwrite=overwrite)
+        The noiseless ``data`` is the primary HDU; if there is a ``noisydata`` map it
+        is written to a second image extension named "NOISY" with the same header.
+
+        """
+
+        hdus = fits.HDUList([fits.PrimaryHDU(np.asarray(self.data, dtype=np.float32))])
+        if self.noisydata is not None:
+            hdus.append(
+                fits.ImageHDU(
+                    np.asarray(self.noisydata, dtype=np.float32), name="NOISY"
+                )
+            )
+        for hdu in hdus:
+            for key, value in self.header().items():
+                hdu.header[key] = value
+        hdus.writeto(filename, overwrite=overwrite)

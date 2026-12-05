@@ -28,6 +28,7 @@ from .image import (
     ModelImage,
     convolve_beam,
     disc_surface_brightness,
+    make_noise,
     two_component_hg,
 )
 from .phoenix import FEH_PRIOR, LOGG_PRIOR, fit_star, load_grid
@@ -1849,6 +1850,8 @@ class RTModel:
         g2=None,
         hg_weight=None,
         nlos=48,
+        noise=None,
+        seed=None,
     ):
         """
         Make a resolved image of the disc at one wavelength.
@@ -1870,6 +1873,10 @@ class RTModel:
         and to the scattered part of ``component="total"``. The side of the disc at
         position angle ``pa + 90`` degrees is the near side. Run
         ``calculate_dust_emission`` and/or ``calculate_dust_scatter`` first.
+
+        With ``noise``, the image also gets a noisy copy, ``noisydata``: the model plus
+        Gaussian noise convolved with the same beam and scaled to an rms of ``noise``
+        in the unit of the image (see ``make_noise``). ``data`` stays noiseless.
 
         Parameters
         ----------
@@ -1906,6 +1913,12 @@ class RTModel:
             ``g1 = g2 = 0`` gives isotropic scattering.
         nlos : int
             Line-of-sight samples per sub-pixel.
+        noise : float, optional
+            Rms noise of the image in the unit given by ``unit``. If given, the
+            returned image has a noisy map ``noisydata`` as well as the noiseless
+            ``data``.
+        seed : int or numpy Generator, optional
+            Seed of the random noise, for a reproducible ``noisydata``.
 
         Returns
         -------
@@ -1924,6 +1937,8 @@ class RTModel:
                 "'npix' must be at least 2, 'oversample' at least 1 and 'nlos' "
                 "at least 2."
             )
+        if noise is not None and not noise > 0.0:
+            raise ValueError(f"'noise' must be positive, got {noise!r}.")
         if self.edges is None:
             raise ValueError("Run make_disc first.")
         npix, oversample, nlos = int(npix), int(oversample), int(nlos)
@@ -1993,22 +2008,30 @@ class RTModel:
             data[np.ix_(centre, centre)] += star / len(centre) ** 2
 
         beam_area = None  # in pixels
+        beam_pix = None  # the beam on the pixel grid, for the noise
         if beam is not None:
             if hasattr(beam, "array"):
                 psf = beam.array
                 data = convolve_beam(data, psf)
                 beam_area = np.sum(psf) / np.max(psf)  # integral over peak
+                beam_pix = psf
             elif np.ndim(beam) == 0:
-                data = convolve_beam(data, beam / pixscale)
+                beam_pix = beam / pixscale
+                data = convolve_beam(data, beam_pix)
                 beam_area = 2.0 * np.pi * (beam / pixscale * FWHM_TO_SIGMA) ** 2
             else:
                 data = convolve_beam(data, beam)
                 beam_area = np.sum(beam) / np.max(beam)  # integral over peak
+                beam_pix = beam
 
         if unit == "mJy/arcsec2":
             data = data / pixscale**2
         elif unit == "mJy/beam":
             data = data * beam_area
+
+        noisydata = None
+        if noise is not None:
+            noisydata = data + make_noise(data.shape, beam_pix, noise, rng=seed)
 
         return ModelImage(
             data,
@@ -2021,4 +2044,6 @@ class RTModel:
             beam,
             aspect,
             (g1, g2, hg_weight) if scattered else None,
+            noisydata=noisydata,
+            noise=noise,
         )

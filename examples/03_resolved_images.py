@@ -2,7 +2,7 @@
 
 Uses the HD 104860-like belt (60-170 au at 48 pc) to make thermal images at 70 um and
 1.3 mm, a scattered-light image at 1.6 um, the effect of inclination and beam size,
-and writes a FITS file.
+writes a FITS file, and adds noise to the 1.3 mm image at a range of signal to noise.
 
 Needs the data: run `artefact-fetch-data` once first (see the README).
 
@@ -66,6 +66,32 @@ def main(show=True):
     image = model.make_image(850.0, inc=60.0, pa=30.0, beam=2.0, unit="mJy/beam")
     image.writeto(OUTPUT / "03_hd104860_850um.fits")
     print(f"Wrote {OUTPUT / '03_hd104860_850um.fits'}")
+
+    # 4. Noisy images: the noise is correlated over the beam, and its rms is set as a
+    #    fraction of the peak, so the peak signal to noise per beam is 2, 3, 5 and 10
+    clean = model.make_image(
+        1300.0, component="emit", inc=60.0, pa=30.0, beam=1.0, unit="mJy/beam"
+    )
+    peak = clean.data.max()
+    fig, axes = plt.subplots(1, 4, figsize=(20, 4.5), layout="constrained")
+    for ax, snr in zip(axes, (2.0, 3.0, 5.0, 10.0), strict=False):
+        image = model.make_image(
+            1300.0,
+            component="emit",
+            inc=60.0,
+            pa=30.0,
+            beam=1.0,
+            unit="mJy/beam",
+            noise=peak / snr,
+            seed=1,
+        )
+        show_image(
+            image,
+            ax=ax,
+            noisy=True,
+            title=f"1.3 mm, peak S/N = {snr:g} ({image.noise:.3g} mJy/beam rms)",
+        )
+    save_figure(fig, "03_images_noise.png")
 
     if show:
         plt.show()

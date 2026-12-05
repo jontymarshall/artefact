@@ -4,6 +4,14 @@ All notable changes to artefact are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- `make_image(..., noise=..., seed=...)`: a noisy copy of the image, `ModelImage.noisydata`, alongside the noiseless `data`. The noise is Gaussian, convolved with the same beam and scaled to an rms of `noise` in the unit of the image; `ModelImage.noise` holds the rms.
+- `make_noise`: a random noise map of a given rms, correlated over a beam, made on a padded grid so the noise is even out to the edges.
+- `ModelImage.writeto` writes the noisy map as a second FITS extension, "NOISY", and both headers carry the rms as `NOISE`.
+- Noisy 1.3 mm images at a peak signal to noise per beam of 2, 3, 5 and 10 in example 3 and its notebook.
+
 ## [1.0.0] - 2026-12-05
 
 First release as an installable package.

@@ -250,14 +250,17 @@ def plot_sed(model, ax=None, belts=False, title=None):
     return ax
 
 
-def show_image(image, ax=None, log=False, cmap="inferno", title=None):
+def show_image(image, ax=None, log=False, cmap="inferno", title=None, noisy=False):
     """
     Display a ``ModelImage`` with north up and east left, axes in arcsec.
+
+    With ``noisy=True`` the noisy map ``image.noisydata`` is shown instead of the
+    noiseless ``image.data`` (needs ``make_image(..., noise=...)``).
     """
     if ax is None:
         _, ax = plt.subplots(figsize=(5, 5))
 
-    data = image.data
+    data = image.noisydata if noisy else image.data
     half = 0.5 * data.shape[0] * image.pixscale
     if log:
         positive = data[data > 0]

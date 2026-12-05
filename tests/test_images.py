@@ -635,3 +635,152 @@ def test_convolve_beam_matches_astropy_for_astropy_kernels():
         art.convolve_beam(image, conv.Gaussian2DKernel(x_stddev=3.0)),
         abs=2e-3 * image.max(),
     )
+
+
+# ---------------------------------------------------------------------------
+# Noise
+# ---------------------------------------------------------------------------
+
+
+def correlation(noisemap, lag, axis):
+    """Correlation coefficient of a map with itself shifted by ``lag`` pixels."""
+    shifted = np.roll(noisemap, -lag, axis=axis)
+    keep = [slice(None), slice(None)]
+    keep[axis] = slice(0, -lag)
+    a, b = noisemap[tuple(keep)].ravel(), shifted[tuple(keep)].ravel()
+    return np.corrcoef(a, b)[0, 1]
+
+
+def test_make_noise_without_a_beam_is_white_with_the_requested_rms():
+    noisemap = art.make_noise((300, 300), None, 0.5, rng=1)
+    assert noisemap.shape == (300, 300)
+    assert np.std(noisemap) == rel(0.5, 1e-12)
+    assert abs(np.mean(noisemap)) < 5 * 0.5 / 300
+    for axis in (0, 1):
+        assert abs(correlation(noisemap, 1, axis)) < 0.02
+
+
+@pytest.mark.parametrize("fwhm", [4.0, 8.0])
+def test_make_noise_is_correlated_over_the_gaussian_beam(fwhm):
+    # White noise smoothed by a Gaussian of standard deviation s has a Gaussian
+    # autocorrelation of standard deviation s sqrt(2): exp(-d^2 / 4 s^2) at lag d.
+    noisemap = art.make_noise((600, 600), fwhm, 2.0, rng=2)
+    assert np.std(noisemap) == rel(2.0, 1e-12)
+    sigma = fwhm * art.FWHM_TO_SIGMA
+    for lag in (1, int(fwhm / 2), int(fwhm)):
+        expected = np.exp(-(lag**2) / (4.0 * sigma**2))
+        for axis in (0, 1):
+            assert correlation(noisemap, lag, axis) == pytest.approx(expected, abs=0.04)
+
+
+def test_make_noise_is_as_strong_at_the_edges_as_in_the_centre():
+    # Smoothing unpadded white noise would leave the outermost pixels about 20%
+    # quieter here, as the beam reaches past the edge.
+    maps = [art.make_noise((400, 400), 8.0, 1.0, rng=seed) for seed in range(5)]
+    edges = np.concatenate(
+        [np.concatenate([m[0], m[-1], m[:, 0], m[:, -1]]) for m in maps]
+    )
+    centre = np.concatenate([m[100:300, 100:300].ravel() for m in maps])
+    assert np.std(edges) == pytest.approx(np.std(centre), rel=0.08)
+
+
+def test_make_noise_psf_array_and_kernel_match_the_equivalent_gaussian():
+    sigma = 3.0
+    psf = gaussian_array(size=31, sigma=sigma)
+    gauss = art.make_noise((500, 500), sigma / art.FWHM_TO_SIGMA, 1.0, rng=4)
+    for beam in (psf, FakeKernel(psf)):
+        noisemap = art.make_noise((500, 500), beam, 1.0, rng=4)
+        assert np.std(noisemap) == rel(1.0, 1e-12)
+        for lag in (2, 4):
+            assert correlation(noisemap, lag, 1) == pytest.approx(
+                correlation(gauss, lag, 1), abs=0.03
+            )
+
+
+def test_make_noise_is_reproducible_with_a_seed():
+    first = art.make_noise((50, 60), 3.0, 1.0, rng=7)
+    assert first.shape == (50, 60)
+    assert np.array_equal(first, art.make_noise((50, 60), 3.0, 1.0, rng=7))
+    assert not np.array_equal(first, art.make_noise((50, 60), 3.0, 1.0, rng=8))
+    generator = np.random.default_rng(7)
+    assert np.array_equal(first, art.make_noise((50, 60), 3.0, 1.0, rng=generator))
+
+
+@pytest.mark.parametrize("noise", [0.0, -1.0])
+def test_make_noise_rejects_a_non_positive_rms(noise):
+    with pytest.raises(ValueError, match="noise"):
+        art.make_noise((10, 10), 2.0, noise)
+
+
+def test_image_without_noise_has_no_noisy_map(disc):
+    image = disc.make_image(70.0, npix=40, beam=1.0)
+    assert image.noisydata is None and image.noise is None
+    assert "NOISE" not in image.header()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        dict(),
+        dict(beam=1.0),
+        dict(beam=1.0, unit="mJy/beam"),
+        dict(beam=1.0, unit="mJy/arcsec2"),
+        dict(beam=FakeKernel(gaussian_array(size=21, sigma=2.0))),
+    ],
+)
+def test_noisy_image_is_the_noiseless_image_plus_noise_of_the_requested_rms(
+    disc, kwargs
+):
+    clean = disc.make_image(70.0, npix=80, inc=40.0, **kwargs)
+    image = disc.make_image(70.0, npix=80, inc=40.0, noise=0.01, seed=5, **kwargs)
+    assert np.array_equal(image.data, clean.data)
+    assert image.noise == 0.01 and image.unit == clean.unit
+    assert np.std(image.noisydata - image.data) == rel(0.01, 1e-9)
+
+
+def test_noisy_image_noise_follows_the_beam_in_pixels(disc):
+    # A 1" beam on 0.1" pixels is 10 pixels across, as in make_noise.
+    image = disc.make_image(70.0, npix=100, pixscale=0.1, beam=1.0, noise=1.0, seed=6)
+    assert np.allclose(
+        image.noisydata - image.data, art.make_noise((100, 100), 10.0, 1.0, rng=6)
+    )
+
+
+def test_noisy_image_is_reproducible_with_a_seed(disc):
+    first = disc.make_image(70.0, npix=40, beam=1.0, noise=0.1, seed=11)
+    again = disc.make_image(70.0, npix=40, beam=1.0, noise=0.1, seed=11)
+    other = disc.make_image(70.0, npix=40, beam=1.0, noise=0.1, seed=12)
+    assert np.array_equal(first.noisydata, again.noisydata)
+    assert not np.array_equal(first.noisydata, other.noisydata)
+
+
+def test_peak_signal_to_noise_of_a_noisy_image(disc):
+    clean = disc.make_image(1300.0, inc=60.0, beam=1.0, unit="mJy/beam", npix=100)
+    for snr in (2.0, 3.0, 5.0, 10.0):
+        noise = clean.data.max() / snr
+        image = disc.make_image(
+            1300.0, inc=60.0, beam=1.0, unit="mJy/beam", npix=100, noise=noise, seed=1
+        )
+        assert image.data.max() / np.std(image.noisydata - image.data) == rel(snr, 1e-9)
+
+
+@pytest.mark.parametrize("noise", [0.0, -0.5])
+def test_make_image_rejects_a_non_positive_noise(disc, noise):
+    with pytest.raises(ValueError, match="noise"):
+        disc.make_image(70.0, noise=noise)
+
+
+def test_noisy_image_header_and_fits_file_carry_the_noise(disc, tmp_path):
+    fits = pytest.importorskip("astropy.io.fits")
+    image = disc.make_image(70.0, npix=32, beam=1.0, noise=0.02, seed=3)
+    assert image.header()["NOISE"] == 0.02
+    path = tmp_path / "noisy.fits"
+    image.writeto(path)
+    with fits.open(path) as hdus:
+        assert len(hdus) == 2 and hdus[1].name == "NOISY"
+        assert hdus[0].data == pytest.approx(image.data.astype(np.float32), rel=1e-6)
+        assert hdus[1].data == pytest.approx(
+            image.noisydata.astype(np.float32), rel=1e-6
+        )
+        for hdu in hdus:
+            assert hdu.header["NOISE"] == 0.02 and hdu.header["CDELT1"] < 0

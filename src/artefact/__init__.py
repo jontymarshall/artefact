@@ -80,6 +80,7 @@ from .image import (
     convolve_beam,
     disc_surface_brightness,
     henyey_greenstein,
+    make_noise,
     two_component_hg,
 )
 from .phoenix import (
@@ -159,6 +160,7 @@ __all__ = [
     "convolve_beam",
     "disc_surface_brightness",
     "henyey_greenstein",
+    "make_noise",
     "two_component_hg",
     # synthetic photometry
     "BandResponse",
