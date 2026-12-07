@@ -21,3 +21,4 @@ build/
 .pytest_cache/
 .ruff_cache/
 HANDOFF.md
+/examples/output
