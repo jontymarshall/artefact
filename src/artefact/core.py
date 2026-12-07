@@ -25,10 +25,12 @@ from .image import (
     HG_WEIGHT,
     MIN_ASPECT,
     MIN_INC,
+    ROBUST,
     ModelImage,
     convolve_beam,
     disc_surface_brightness,
     make_noise,
+    observe_uvtable,
     two_component_hg,
 )
 from .phoenix import FEH_PRIOR, LOGG_PRIOR, fit_star, load_grid
@@ -1842,7 +1844,7 @@ class RTModel:
         npix=128,
         pixscale=None,
         beam=None,
-        unit="mJy/pixel",
+        unit=None,
         oversample=3,
         include_star=False,
         aspect=None,
@@ -1852,6 +1854,14 @@ class RTModel:
         nlos=48,
         noise=None,
         seed=None,
+        uvtable=None,
+        uvunit="m",
+        weighting="natural",
+        robust=ROBUST,
+        dish=None,
+        pbcor=False,
+        dra=0.0,
+        ddec=0.0,
     ):
         """
         Make a resolved image of the disc at one wavelength.
@@ -1878,6 +1888,19 @@ class RTModel:
         Gaussian noise convolved with the same beam and scaled to an rms of ``noise``
         in the unit of the image (see ``make_noise``). ``data`` stays noiseless.
 
+        With ``beam="visibilities"`` the model is observed with an interferometer
+        instead of convolved with a beam: the model image (attenuated by the primary
+        beam of antennas of diameter ``dish``, if given) is Fourier transformed and
+        sampled at the baselines of ``uvtable`` (see ``sample_visibilities``), and
+        ``data`` is the dirty image of those visibilities, in mJy per dirty beam
+        (see ``dirty_image``). The image also holds the model ``visibilities`` (Jy),
+        the dirty beam ``psf`` and a Gaussian fit to it, ``cleanbeam``. ``noise`` is
+        then the expected rms of the dirty image: complex Gaussian noise is added to
+        each visibility in proportion to 1 / sqrt(wgts), scaled to give that rms,
+        and ``noisydata`` is the dirty image of the noisy visibilities. The Re and
+        Im columns of ``uvtable`` are not used for the model; if they hold data,
+        ``residuals`` are the data minus the model visibilities.
+
         Parameters
         ----------
         wavelength : float
@@ -1892,11 +1915,14 @@ class RTModel:
             Number of pixels along each side of the (square) image.
         pixscale : float, optional
             Pixel size in arcsec. Default: a field of view of 2.4 outer radii.
-        beam : float, 2D array or kernel object, optional
+        beam : float, 2D array, kernel object or "visibilities", optional
             Circular Gaussian beam FWHM in arcsec, or a PSF array or astropy-style
-            kernel object (with a 2D ``array`` attribute) sampled on the image grid.
-        unit : {"mJy/pixel", "mJy/arcsec2", "mJy/beam"}
-            Unit of the returned image; "mJy/beam" needs ``beam``.
+            kernel object (with a 2D ``array`` attribute) sampled on the image grid,
+            or "visibilities" to sample the image at the baselines of ``uvtable``.
+        unit : {"mJy/pixel", "mJy/arcsec2", "mJy/beam"}, optional
+            Unit of the returned image; "mJy/beam" needs ``beam``. Default:
+            "mJy/pixel", or "mJy/beam" (the only unit of a dirty image) with
+            ``beam="visibilities"``.
         oversample : int
             Sub-pixels per pixel along each axis, to resolve sharp ring edges.
         include_star : bool
@@ -1919,12 +1945,46 @@ class RTModel:
             ``data``.
         seed : int or numpy Generator, optional
             Seed of the random noise, for a reproducible ``noisydata``.
+        uvtable : str, path or array, optional
+            Visibilities u, v, Re, Im, wgts for ``beam="visibilities"``: a text file
+            or an array of five columns (see ``read_uvtable``).
+        uvunit : {"m", "lambda", "klambda"}
+            Unit of u and v in ``uvtable``.
+        weighting : {"natural", "briggs"}
+            Weighting of the visibilities in the dirty image.
+        robust : float
+            Briggs robust parameter, from -2 (near uniform) to 2 (near natural).
+        dish : float, optional
+            Antenna diameter in metres. If given, the model is attenuated by a
+            Gaussian primary beam of FWHM 1.13 wavelength / dish centred on the
+            image before it is sampled.
+        pbcor : bool
+            Divide the dirty images by the primary beam (needs ``dish``).
+        dra, ddec : float
+            Offset of the star from the phase centre, east and north, in arcsec.
 
         Returns
         -------
         image : ModelImage
 
         """
+        interferometric = isinstance(beam, str)
+        if interferometric and beam != "visibilities":
+            raise ValueError(
+                f"A beam given by name must be 'visibilities', got {beam!r}."
+            )
+        if interferometric and uvtable is None:
+            raise ValueError("beam 'visibilities' needs a uvtable.")
+        if uvtable is not None and not interferometric:
+            raise ValueError("A uvtable is only used with beam='visibilities'.")
+        if dish is not None and not interferometric:
+            raise ValueError("A primary beam 'dish' needs beam='visibilities'.")
+        if pbcor and dish is None:
+            raise ValueError("'pbcor' needs the antenna diameter 'dish'.")
+        if unit is None:
+            unit = "mJy/beam" if interferometric else "mJy/pixel"
+        if interferometric and unit != "mJy/beam":
+            raise ValueError(f"A dirty image is in mJy/beam, not {unit!r}.")
         valid_units = ("mJy/pixel", "mJy/arcsec2", "mJy/beam")
         if unit not in valid_units:
             raise ValueError(f"'unit' must be one of {valid_units}, got {unit!r}.")
@@ -2006,6 +2066,37 @@ class RTModel:
             star = np.interp(wavelength, self.sed_wave, spectrum)
             centre = [npix // 2 - 1, npix // 2] if npix % 2 == 0 else [npix // 2]
             data[np.ix_(centre, centre)] += star / len(centre) ** 2
+
+        if interferometric:
+            observed = observe_uvtable(
+                data,
+                pixscale,
+                wavelength,
+                uvtable,
+                uvunit=uvunit,
+                weighting=weighting,
+                robust=robust,
+                dish=dish,
+                pbcor=pbcor,
+                dra=dra,
+                ddec=ddec,
+                noise=noise,
+                rng=seed,
+            )
+            return ModelImage(
+                observed.pop("data"),
+                pixscale,
+                wavelength,
+                unit,
+                component,
+                inc,
+                pa,
+                beam,
+                aspect,
+                (g1, g2, hg_weight) if scattered else None,
+                noise=noise,
+                **observed,
+            )
 
         beam_area = None  # in pixels
         beam_pix = None  # the beam on the pixel grid, for the noise

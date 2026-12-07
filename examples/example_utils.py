@@ -7,6 +7,9 @@ The helpers only wrap the public ``RTModel`` workflow so the examples stay short
     plot_sed()         plot star, dust emission, scattered light and photometry
     belt_sed()         split a multi-belt model into the SED of each belt
     model_at()         interpolate a model SED onto observed wavelengths
+    synthetic_uvtable() random baselines whose dirty beam matches a Gaussian beam
+    plot_uv()          the uv coverage of an interferometric image
+    plot_visibilities() binned visibilities against deprojected baseline length
 
 Paths are resolved relative to this file, so the examples work from any working
 directory. The dust and stellar models are the ones bundled with artefact, given by
@@ -18,7 +21,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from artefact import RTModel
+from artefact import ARCSEC_TO_RAD, FWHM_TO_SIGMA, RTModel
 
 EXAMPLE = Path(__file__).resolve().parent
 OUTPUT = EXAMPLE / "output"
@@ -293,3 +296,97 @@ def save_figure(fig, name, outdir=OUTPUT):
     path = outdir / name
     fig.savefig(path, dpi=200, bbox_inches="tight")
     return path
+
+
+def synthetic_uvtable(beam, wavelength, nvis=20000, seed=0):
+    """
+    A synthetic uv table whose natural-weighted dirty beam has a FWHM of ``beam``.
+
+    The dirty beam is the Fourier transform of the distribution of baselines, so
+    baselines drawn from a circular Gaussian with a standard deviation of
+    1 / (2 pi sigma) wavelengths give a main lobe that is a Gaussian of standard
+    deviation sigma = beam FWHM_TO_SIGMA. The random sampling and the missing short
+    spacings add sidelobes, as for a real array. This is a stand-in for the uv table
+    of a real observation, not a model of any array configuration.
+
+    Parameters
+    ----------
+    beam : float
+        FWHM of the beam in arcsec.
+    wavelength : float
+        Wavelength in um, to give u and v in metres.
+    nvis : int
+        Number of visibilities.
+    seed : int
+        Seed of the random baselines.
+
+    Returns
+    -------
+    uvtable : ndarray, shape (nvis, 5)
+        Columns u, v (m), Re, Im (zero) and wgts (one).
+    """
+    rng = np.random.default_rng(seed)
+    sigma_uv = 1.0 / (2.0 * np.pi * beam * FWHM_TO_SIGMA * ARCSEC_TO_RAD)
+    u, v = rng.normal(0.0, sigma_uv * wavelength * 1e-6, (2, nvis))
+    return np.column_stack([u, v, np.zeros(nvis), np.zeros(nvis), np.ones(nvis)])
+
+
+def plot_uv(image, ax=None, title="uv coverage"):
+    """
+    Baselines of an interferometric ``ModelImage`` in kilo-wavelengths, with the
+    conjugate points (-u, -v).
+    """
+    if ax is None:
+        _, ax = plt.subplots(figsize=(5, 5))
+    u, v, _ = image.uv
+    for sign in (1.0, -1.0):
+        ax.plot(sign * u / 1e3, sign * v / 1e3, ",", color="k", alpha=0.3)
+    ax.set_aspect("equal")
+    ax.invert_xaxis()  # u increases to the east, which is to the left
+    ax.set_xlabel(r"u (k$\lambda$)")
+    ax.set_ylabel(r"v (k$\lambda$)")
+    ax.set_title(title)
+    return ax
+
+
+def plot_visibilities(image, inc=0.0, pa=0.0, ax=None, nbins=30, title=None):
+    """
+    Real part of the visibilities of a ``ModelImage``, averaged in bins of
+    deprojected baseline length, for the model and (if any) the noisy data.
+
+    The baselines are rotated to the major axis at position angle ``pa`` and the
+    component across it is shrunk by cos(inc), so that a circular ring seen at
+    inclination ``inc`` has visibilities that depend only on this length.
+    """
+    if ax is None:
+        _, ax = plt.subplots(figsize=(6, 4))
+    u, v, wgts = image.uv
+    pa_rad, cos_i = np.radians(pa), np.cos(np.radians(inc))
+    along = u * np.sin(pa_rad) + v * np.cos(pa_rad)
+    across = (u * np.cos(pa_rad) - v * np.sin(pa_rad)) * cos_i
+    length = np.hypot(along, across) / 1e3  # k lambda
+
+    edges = np.linspace(0.0, length.max(), nbins + 1)
+    centre = 0.5 * (edges[1:] + edges[:-1])
+    which = np.clip(np.digitize(length, edges) - 1, 0, nbins - 1)
+    count = np.bincount(which, minlength=nbins)
+    used = count > 0
+
+    def binned(values, weights):
+        total = np.bincount(which, weights=weights * values, minlength=nbins)
+        norm = np.bincount(which, weights=weights, minlength=nbins)
+        return total[used] / norm[used], 1.0 / np.sqrt(norm[used])
+
+    if image.noisyvisibilities is not None:
+        mean, error = binned(image.noisyvisibilities.real * 1e3, wgts * 1e-6)
+        ax.errorbar(centre[used], mean, yerr=error, fmt="o", ms=3, color="k",
+                    label="Noisy visibilities")  # fmt: skip
+    model, _ = binned(image.visibilities.real * 1e3, np.ones_like(wgts))
+    ax.plot(centre[used], model, "r-", label="Model")
+    ax.axhline(0.0, color="grey", lw=0.5)
+    ax.set_xlabel(r"Deprojected baseline (k$\lambda$)")
+    ax.set_ylabel("Re(V) (mJy)")
+    ax.legend(fontsize=8)
+    if title:
+        ax.set_title(title)
+    return ax

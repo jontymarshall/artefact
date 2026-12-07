@@ -784,3 +784,381 @@ def test_noisy_image_header_and_fits_file_carry_the_noise(disc, tmp_path):
         )
         for hdu in hdus:
             assert hdu.header["NOISE"] == 0.02 and hdu.header["CDELT1"] < 0
+
+
+# ---------------------------------------------------------------------------
+# Interferometric visibilities (beam="visibilities")
+# ---------------------------------------------------------------------------
+
+RAD = art.ARCSEC_TO_RAD
+
+
+def sky_offsets(npix, pixscale):
+    """East and north offsets (arcsec) of each pixel, as in ``ModelImage``."""
+    offset = (np.arange(npix) - (npix - 1) / 2.0) * pixscale
+    north, east = np.meshgrid(offset, -offset, indexing="ij")
+    return east, north
+
+
+def direct_visibilities(image, pixscale, u, v, dra=0.0, ddec=0.0):
+    """The visibilities as an explicit sum over pixels, sum I exp(-2 pi i (ul+vm))."""
+    east, north = sky_offsets(image.shape[0], pixscale)
+    east, north = (east + dra) * RAD, (north + ddec) * RAD
+    return np.array(
+        [
+            np.sum(image * np.exp(-2j * np.pi * (uu * east + vv * north)))
+            for uu, vv in zip(u, v, strict=True)
+        ]
+    )
+
+
+def random_baselines(n, longest, seed=0):
+    """``n`` baselines (wavelengths) uniform in a disc of radius ``longest``."""
+    rng = np.random.default_rng(seed)
+    radius = longest * np.sqrt(rng.uniform(0.0, 1.0, n))
+    angle = rng.uniform(0.0, 2.0 * np.pi, n)
+    return radius * np.cos(angle), radius * np.sin(angle)
+
+
+def gaussian_uvtable(fwhm, field, wavelength=None):
+    """
+    A dense, regular uv grid whose weights give a Gaussian dirty beam of ``fwhm``.
+
+    The dirty beam is the Fourier transform of the weights, so Gaussian weights of
+    standard deviation 1 / (2 pi sigma) in wavelengths, for a beam of standard
+    deviation sigma, on a grid much finer than 1 / ``field`` (arcsec) give a
+    Gaussian beam over the field. The grid is cut at 4 standard deviations. With
+    ``wavelength`` (um), u and v are in metres.
+    """
+    sigma_uv = 1.0 / (2.0 * np.pi * fwhm * art.FWHM_TO_SIGMA * RAD)
+    step = 1.0 / (2.0 * field * RAD)
+    grid = np.arange(-4.0 * sigma_uv, 4.0 * sigma_uv + step, step)
+    u, v = (axis.ravel() for axis in np.meshgrid(grid, grid))
+    keep = np.hypot(u, v) <= 4.0 * sigma_uv
+    u, v = u[keep], v[keep]
+    wgts = np.exp(-0.5 * (u**2 + v**2) / sigma_uv**2)
+    if wavelength is not None:
+        u, v = u * wavelength * 1e-6, v * wavelength * 1e-6
+    return np.column_stack([u, v, np.zeros_like(u), np.zeros_like(u), wgts])
+
+
+@pytest.fixture
+def thermal(disc):
+    """The fixture's 1.3 mm thermal image on a 64 x 64 grid of 0.3" pixels."""
+    return disc.make_image(1300.0, component="emit", inc=50.0, pa=30.0, npix=64)
+
+
+@pytest.mark.parametrize("npix", [32, 33])
+@pytest.mark.parametrize("dra,ddec", [(0.0, 0.0), (0.4, -0.25)])
+def test_sampled_visibilities_match_the_direct_fourier_sum(npix, dra, ddec):
+    rng = np.random.default_rng(3)
+    image = rng.uniform(0.0, 1.0, (npix, npix))  # no smoothness to lean on
+    pixscale = 0.1
+    u, v = random_baselines(200, 0.45 / (pixscale * RAD), seed=npix)
+    exact = direct_visibilities(image, pixscale, u, v, dra, ddec)
+    vis = art.sample_visibilities(image, pixscale, u, v, dra, ddec)
+    assert np.max(np.abs(vis - exact)) < 1e-3 * np.abs(exact).max()
+
+
+def test_visibilities_of_the_model_image_match_the_direct_fourier_sum(thermal):
+    u, v = random_baselines(300, 0.4 / (thermal.pixscale * RAD), seed=4)
+    exact = direct_visibilities(thermal.data, thermal.pixscale, u, v)
+    vis = art.sample_visibilities(thermal.data, thermal.pixscale, u, v)
+    assert np.max(np.abs(vis - exact)) < 2e-4 * np.abs(exact).max()  # sharp edges
+
+
+def test_zero_spacing_is_the_total_flux_and_visibilities_are_hermitian(thermal):
+    zero = art.sample_visibilities(thermal.data, thermal.pixscale, [0.0], [0.0])
+    assert zero[0] == pytest.approx(thermal.data.sum(), rel=1e-9)
+    u, v = random_baselines(50, 1e5, seed=5)
+    forward = art.sample_visibilities(thermal.data, thermal.pixscale, u, v)
+    backward = art.sample_visibilities(thermal.data, thermal.pixscale, -u, -v)
+    assert np.allclose(backward, np.conj(forward), rtol=0, atol=1e-6 * zero[0].real)
+
+
+def test_visibilities_of_a_gaussian_follow_its_analytic_transform():
+    # A circular Gaussian of standard deviation s (radians) and flux F has
+    # V = F exp(-2 pi^2 s^2 (u^2 + v^2)), real for a source at the phase centre.
+    npix, pixscale, sigma = 129, 0.05, 0.4  # arcsec
+    east, north = sky_offsets(npix, pixscale)
+    image = np.exp(-0.5 * (east**2 + north**2) / sigma**2)
+    flux = image.sum()
+    u, v = random_baselines(200, 2.0 / (2.0 * np.pi * sigma * RAD), seed=6)
+    vis = art.sample_visibilities(image, pixscale, u, v)
+    analytic = flux * np.exp(-2.0 * np.pi**2 * (sigma * RAD) ** 2 * (u**2 + v**2))
+    assert np.max(np.abs(vis - analytic)) < 1e-4 * flux
+
+
+def test_offset_point_source_has_the_phase_of_its_position():
+    npix, pixscale = 33, 0.1
+    image = np.zeros((npix, npix))
+    image[16 + 3, 16 - 5] = 2.0  # 0.3" north and 0.5" east of the centre
+    u, v = random_baselines(100, 4e5, seed=7)
+    vis = art.sample_visibilities(image, pixscale, u, v)
+    expected = 2.0 * np.exp(-2j * np.pi * (u * 0.5 + v * 0.3) * RAD)
+    assert np.allclose(vis, expected, rtol=0, atol=1e-4)
+
+
+def test_dirty_image_of_a_point_source_peaks_at_its_flux_and_position():
+    npix, pixscale = 65, 0.1
+    u, v = random_baselines(2000, 3e5, seed=8)
+    vis = 3.0 * np.exp(-2j * np.pi * (u * -0.8 + v * 0.5) * RAD)  # 0.8" west
+    image = art.dirty_image(u, v, vis, np.ones_like(u), npix, pixscale)
+    east, north = sky_offsets(npix, pixscale)
+    peak = np.unravel_index(np.argmax(image), image.shape)
+    assert image[peak] == rel(3.0, 1e-9)
+    assert (east[peak], north[peak]) == (pytest.approx(-0.8), pytest.approx(0.5))
+    psf = art.dirty_image(u, v, 1.0, np.ones_like(u), npix, pixscale)
+    assert psf[32, 32] == rel(1.0, 1e-12) and psf.max() == psf[32, 32]
+
+
+@pytest.mark.parametrize("bpa", [0.0, 30.0, 120.0])
+def test_fit_beam_recovers_an_elliptical_gaussian_east_of_north(bpa):
+    npix, pixscale, bmaj, bmin = 65, 0.05, 0.6, 0.35
+    east, north = sky_offsets(npix, pixscale)
+    angle = np.radians(bpa)
+    along = east * np.sin(angle) + north * np.cos(angle)  # the major axis
+    across = east * np.cos(angle) - north * np.sin(angle)
+    psf = np.exp(
+        -0.5 * (along / (bmaj * art.FWHM_TO_SIGMA)) ** 2
+        - 0.5 * (across / (bmin * art.FWHM_TO_SIGMA)) ** 2
+    )
+    fitted = art.fit_beam(psf, pixscale)
+    assert fitted == (pytest.approx(bmaj), pytest.approx(bmin), pytest.approx(bpa))
+
+
+def test_gaussian_uv_weights_give_a_gaussian_dirty_beam_of_the_planned_size():
+    u, v, _, _, wgts = gaussian_uvtable(1.0, field=9.6).T
+    psf = art.dirty_image(u, v, 1.0, wgts, 64, 0.15)
+    bmaj, bmin, _ = art.fit_beam(psf, 0.15)
+    assert bmaj == pytest.approx(1.0, rel=1e-3) and bmin == pytest.approx(1.0, 1e-3)
+
+
+def test_dirty_image_with_a_gaussian_beam_matches_the_convolved_image(disc):
+    # The whole chain, end to end: orientation, units and normalisation. A Gaussian
+    # dirty beam of 1" gives the same image as convolution with a 1" beam.
+    kwargs = dict(component="emit", inc=50.0, pa=30.0, npix=64, pixscale=0.3)
+    convolved = disc.make_image(1300.0, beam=1.0, unit="mJy/beam", **kwargs)
+    uvtable = gaussian_uvtable(1.0, field=64 * 0.3, wavelength=1300.0)
+    dirty = disc.make_image(1300.0, beam="visibilities", uvtable=uvtable, **kwargs)
+    assert dirty.unit == "mJy/beam" and dirty.beam == "visibilities"
+    assert np.max(np.abs(dirty.data - convolved.data)) < 0.01 * convolved.data.max()
+    assert dirty.cleanbeam[0] == pytest.approx(1.0, rel=1e-3)
+
+
+def test_make_image_holds_the_model_visibilities_in_jy(disc, thermal):
+    uvtable = gaussian_uvtable(1.0, field=19.2)
+    image = disc.make_image(
+        1300.0,
+        component="emit",
+        inc=50.0,
+        pa=30.0,
+        npix=64,
+        beam="visibilities",
+        uvtable=uvtable,
+        uvunit="lambda",
+    )
+    u, v, wgts = image.uv
+    assert np.array_equal(u, uvtable[:, 0]) and np.array_equal(wgts, uvtable[:, 4])
+    expected = art.sample_visibilities(thermal.data, thermal.pixscale, u, v) * 1e-3
+    assert np.allclose(image.visibilities, expected, rtol=0, atol=1e-12)
+    assert image.psf.max() <= 1.0 and image.residuals is None
+    assert image.noisydata is None and image.noisyvisibilities is None
+
+
+def test_uv_in_metres_are_divided_by_the_wavelength():
+    table = np.array([[1.3, -2.6, 0.0, 0.0, 1.0], [13.0, 0.0, 1.0, 0.0, 2.0]])
+    u, v, re, im, wgts = art.read_uvtable(table, wavelength=1300.0)
+    assert u == pytest.approx([1e3, 1e4]) and v == pytest.approx([-2e3, 0.0])
+    u_k, *_ = art.read_uvtable(table, uvunit="klambda")
+    assert u_k == pytest.approx([1.3e3, 13e3])
+    u_l, *_ = art.read_uvtable(table.T, uvunit="lambda")  # five rows also work
+    assert u_l == pytest.approx([1.3, 13.0])
+
+
+def test_read_uvtable_reads_a_file_and_drops_flagged_visibilities(tmp_path):
+    path = tmp_path / "vis.txt"
+    np.savetxt(
+        path,
+        [[1.0, 2.0, 0.1, 0.2, 4.0], [3.0, 4.0, 0.3, 0.4, 0.0]],
+        header="u v Re Im wgts",
+    )
+    u, v, re, im, wgts = art.read_uvtable(path, uvunit="lambda")
+    assert (u, v, re, im, wgts) == ([1.0], [2.0], [0.1], [0.2], [4.0])
+
+
+@pytest.mark.parametrize(
+    "kwargs,message",
+    [
+        (dict(uvtable=np.ones((4, 4))), "five columns"),
+        (dict(uvtable=np.zeros((3, 5))), "positive weight"),
+        (dict(uvtable=np.ones((3, 5)), uvunit="km"), "uvunit"),
+        (dict(uvtable=np.ones((3, 5))), "wavelength"),
+    ],
+)
+def test_read_uvtable_rejects_bad_tables(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        art.read_uvtable(**kwargs)
+
+
+def test_briggs_weighting_moves_from_natural_towards_uniform():
+    u, v = random_baselines(3000, 2e5, seed=9)
+    u, v = u * np.abs(u) / 2e5, v * np.abs(v) / 2e5  # denser at short baselines
+    wgts = np.ones_like(u)
+    natural = art.imaging_weights(u, v, wgts, 64, 0.1)
+    assert np.array_equal(natural, wgts)
+
+    def size(weights):  # geometric mean FWHM of the fitted beam
+        bmaj, bmin, _ = art.fit_beam(art.dirty_image(u, v, 1.0, weights, 64, 0.1), 0.1)
+        return np.sqrt(bmaj * bmin)
+
+    sizes = [
+        size(art.imaging_weights(u, v, wgts, 64, 0.1, "briggs", robust))
+        for robust in (2.0, 1.0, 0.0, -1.0, -2.0)
+    ]
+    assert sizes[0] == pytest.approx(size(wgts), rel=0.01)  # near natural
+    assert np.all(np.diff(sizes) < 0.0)
+
+
+@pytest.mark.parametrize(
+    "kwargs", [dict(weighting="uniform"), dict(weighting="briggs", robust=3.0)]
+)
+def test_imaging_weights_rejects_bad_weighting(kwargs):
+    with pytest.raises(ValueError):
+        art.imaging_weights([1.0], [1.0], [1.0], 8, 0.1, **kwargs)
+
+
+def test_noisy_visibilities_give_a_dirty_image_of_the_requested_rms(disc):
+    uvtable = gaussian_uvtable(1.0, field=19.2, wavelength=1300.0)
+    uvtable[:, 4] *= np.random.default_rng(2).uniform(0.5, 2.0, len(uvtable))
+    kwargs = dict(component="emit", npix=64, beam="visibilities", uvtable=uvtable)
+    image = disc.make_image(1300.0, noise=0.05, seed=3, **kwargs)
+    again = disc.make_image(1300.0, noise=0.05, seed=3, **kwargs)
+    assert np.array_equal(image.noisydata, again.noisydata)
+    assert np.array_equal(image.data, disc.make_image(1300.0, **kwargs).data)
+    # The expected rms is exact; one 64 x 64 map with a 1" beam on 0.3" pixels
+    # holds a few hundred independent beams, so it scatters by several per cent.
+    assert np.std(image.noisydata - image.data) == pytest.approx(0.05, rel=0.15)
+    # The weights written out are those of the added noise, 1 / sigma^2
+    sigma = 1.0 / np.sqrt(image.uv[2])
+    noise = image.noisyvisibilities - image.visibilities
+    assert np.std(noise.real / sigma) == pytest.approx(1.0, rel=0.05)
+    assert np.std(noise.imag / sigma) == pytest.approx(1.0, rel=0.05)
+
+
+def test_expected_rms_of_the_dirty_image_follows_from_the_weights(disc):
+    # Averaged over many noise maps, the variance of a pixel is the requested one,
+    # also with Briggs weighting and uneven weights.
+    u, v = random_baselines(400, 1e5, seed=10)
+    wgts = np.random.default_rng(11).uniform(0.2, 5.0, len(u))
+    uvtable = np.column_stack([u, v, 0 * u, 0 * u, wgts])
+    kwargs = dict(
+        component="emit",
+        npix=16,
+        pixscale=0.5,
+        beam="visibilities",
+        uvtable=uvtable,
+        uvunit="lambda",
+        weighting="briggs",
+        robust=0.0,
+        noise=0.2,
+    )
+    pixels = np.array(
+        [
+            (lambda im: (im.noisydata - im.data)[[3, 8, 12], [5, 8, 2]])(
+                disc.make_image(1300.0, seed=seed, **kwargs)
+            )
+            for seed in range(300)
+        ]
+    )
+    assert np.std(pixels, axis=0) == pytest.approx([0.2] * 3, rel=0.1)
+
+
+def test_residuals_are_the_table_data_minus_the_model(disc, tmp_path):
+    uvtable = gaussian_uvtable(1.0, field=19.2, wavelength=1300.0)
+    kwargs = dict(component="emit", inc=50.0, npix=64, beam="visibilities")
+    observed = disc.make_image(1300.0, uvtable=uvtable, noise=0.05, seed=4, **kwargs)
+    path = tmp_path / "observed.txt"
+    observed.write_uvtable(path)
+    fitted = disc.make_image(1300.0, uvtable=path, **kwargs)
+    assert np.allclose(fitted.visibilities, observed.visibilities, atol=1e-12)
+    assert np.allclose(
+        fitted.residuals,
+        observed.noisyvisibilities - observed.visibilities,
+        rtol=0,
+        atol=1e-9,
+    )
+    assert np.allclose(fitted.uv[2], observed.uv[2], rtol=1e-6)
+
+
+def test_primary_beam_attenuates_the_sky_and_pbcor_undoes_it(disc, thermal):
+    uvtable = gaussian_uvtable(1.0, field=19.2, wavelength=1300.0)
+    kwargs = dict(component="emit", inc=50.0, pa=30.0, npix=64, beam="visibilities")
+    attenuated = disc.make_image(1300.0, uvtable=uvtable, dish=12.0, **kwargs)
+    corrected = disc.make_image(
+        1300.0, uvtable=uvtable, dish=12.0, pbcor=True, **kwargs
+    )
+    response = art.primary_beam(64, thermal.pixscale, 1300.0, 12.0)
+    u, v, _ = attenuated.uv
+    expected = art.sample_visibilities(thermal.data * response, thermal.pixscale, u, v)
+    assert np.allclose(attenuated.visibilities, expected * 1e-3, rtol=0, atol=1e-12)
+    assert np.allclose(corrected.data, attenuated.data / response)
+
+
+def test_primary_beam_has_a_fwhm_of_1_13_wavelengths_per_dish():
+    fwhm = 1.13 * 1300e-6 / 12.0 / RAD  # 25.3" for a 12 m dish at 1.3 mm
+    centre = art.primary_beam(65, 0.5, 1300.0, 12.0)
+    assert centre[32, 32] == 1.0 and centre.max() == 1.0
+    # Pointing half the FWHM to the west puts the image centre at half power
+    half = art.primary_beam(65, 0.5, 1300.0, 12.0, dra=fwhm / 2)
+    assert half[32, 32] == rel(0.5, 1e-9)
+    assert np.unravel_index(np.argmax(half), half.shape)[1] > 32  # west is right
+
+
+@pytest.mark.filterwarnings("ignore:No clean beam")
+def test_nyquist_warning_for_pixels_coarser_than_the_longest_baseline(disc):
+    uvtable = np.array([[1e6, 0.0, 0.0, 0.0, 1.0], [0.0, 1e5, 0.0, 0.0, 1.0]])
+    with pytest.warns(UserWarning, match="Nyquist"):
+        disc.make_image(
+            1300.0,
+            npix=16,
+            pixscale=0.5,
+            beam="visibilities",
+            uvtable=uvtable,
+            uvunit="lambda",
+        )
+
+
+def test_header_of_a_dirty_image_carries_the_clean_beam(disc):
+    uvtable = gaussian_uvtable(1.0, field=19.2, wavelength=1300.0)
+    image = disc.make_image(1300.0, npix=64, beam="visibilities", uvtable=uvtable)
+    header = image.header()
+    assert header["BUNIT"] == "mJy/beam"
+    assert header["BMAJ"] == rel(image.cleanbeam[0] / 3600)
+    assert header["BMIN"] == rel(image.cleanbeam[1] / 3600)
+
+
+@pytest.mark.parametrize(
+    "kwargs,message",
+    [
+        (dict(beam="visibilities"), "needs a uvtable"),
+        (dict(beam="alma", uvtable=np.ones((2, 5))), "visibilities"),
+        (dict(beam=1.0, uvtable=np.ones((2, 5))), "only used with"),
+        (dict(uvtable=np.ones((2, 5))), "only used with"),
+        (
+            dict(beam="visibilities", uvtable=np.ones((2, 5)), unit="mJy/pixel"),
+            "mJy/beam",
+        ),
+        (dict(beam="visibilities", uvtable=np.ones((2, 5)), pbcor=True), "dish"),
+        (dict(beam=1.0, dish=12.0), "dish"),
+        (dict(beam="visibilities", uvtable=np.ones((2, 5)), dish=-1.0), "dish"),
+    ],
+)
+def test_make_image_rejects_bad_visibility_arguments(disc, kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        disc.make_image(1300.0, npix=16, **kwargs)
+
+
+def test_write_uvtable_needs_visibilities(disc, tmp_path):
+    with pytest.raises(ValueError, match="visibilities"):
+        disc.make_image(70.0, npix=16).write_uvtable(tmp_path / "none.txt")

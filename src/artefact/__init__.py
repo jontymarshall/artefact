@@ -70,6 +70,7 @@ from .core import (
 from .fitting import BandResponse, FilterCurve, Photometer, band_weights, read_filter
 from .image import (
     ARCSEC_PER_DEG,
+    ARCSEC_TO_RAD,
     ASPECT_RATIO,
     HG_G1,
     HG_G2,
@@ -78,9 +79,16 @@ from .image import (
     MIN_INC,
     ModelImage,
     convolve_beam,
+    dirty_image,
     disc_surface_brightness,
+    fit_beam,
     henyey_greenstein,
+    imaging_weights,
     make_noise,
+    observe_uvtable,
+    primary_beam,
+    read_uvtable,
+    sample_visibilities,
     two_component_hg,
 )
 from .phoenix import (
@@ -131,6 +139,7 @@ __all__ = [
     "SCALE_WAVE_MIN",
     "T_BB_1AU",
     "ARCSEC_PER_DEG",
+    "ARCSEC_TO_RAD",
     "ASPECT_RATIO",
     "HG_G1",
     "HG_G2",
@@ -162,6 +171,14 @@ __all__ = [
     "henyey_greenstein",
     "make_noise",
     "two_component_hg",
+    # interferometry
+    "dirty_image",
+    "fit_beam",
+    "imaging_weights",
+    "observe_uvtable",
+    "primary_beam",
+    "read_uvtable",
+    "sample_visibilities",
     # synthetic photometry
     "BandResponse",
     "FilterCurve",
